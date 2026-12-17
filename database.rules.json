@@ -26,7 +26,7 @@
           ".read": "auth != null",
           ".write": "auth != null && (!data.exists() || data.child('host').val() == auth.uid)",
           "host": {
-            ".write": "auth != null && newData.val() == auth.uid && data.parent().parent().child('members/' + auth.uid).exists() && (data.val() == auth.uid || data.parent().parent().child('presence/' + data.val()).val() != true)"
+            ".write": "auth != null && newData.val() == auth.uid && data.parent().parent().child('members/' + auth.uid).exists() && (data.val() == auth.uid || data.parent().parent().child('presence/' + data.val()).val() != true || (data.parent().child('stallAt').exists() && now > data.parent().child('stallAt').val()))"
           }
         },
         "seats": {

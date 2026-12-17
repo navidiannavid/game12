@@ -48,6 +48,10 @@ const I18N = {
     auth_too_many_requests: 'تلاش زیاد شد؛ چند دقیقه بعد دوباره امتحان کن.', auth_popup_closed_by_user: 'پنجره‌ی Google بسته شد.',
     auth_unauthorized_domain: 'ورود با Google هنوز برای این سایت فعال نشده.', auth_operation_not_allowed: 'این روش ورود هنوز در Firebase روشن نشده.',
     auth_network_request_failed: 'اینترنت قطع است.', PERMISSION_DENIED: 'دسترسی رد شد.', try_again: 'دوباره امتحان کن.',
+    bar_your_turn: 'نوبت توست — یک کارت بزن', bar_your_lead: 'نوبت توست — هر کارتی می‌توانی بزنی', bar_follow: 'نوبت توست — باید {suit} بزنی',
+    bar_waiting: 'نوبت {name}…', bar_choose: 'نوبت توست — خال حکم را انتخاب کن', bar_hakem: '{name} دارد حکم را انتخاب می‌کند…',
+    bar_trick: '{name} این دست را برد', bar_next_hand: 'دست بعدی چند لحظه دیگر شروع می‌شود…', bar_hakem_pick: 'دارد حاکم تعیین می‌شود…',
+    must_follow: 'باید از خال {suit} بازی کنی', wait_turn: 'صبر کن، نوبت {name} است', turn_label: 'نوبت', tap_close: 'برای بستن بزن',
   },
   en: {
     brand: 'Dorehami', your_name: 'Your name', hokm: 'Hokm',
@@ -93,6 +97,10 @@ const I18N = {
     auth_too_many_requests: 'Too many attempts; try again in a few minutes.', auth_popup_closed_by_user: 'The Google window was closed.',
     auth_unauthorized_domain: 'Google sign-in is not enabled for this site yet.', auth_operation_not_allowed: 'This sign-in method is not enabled in Firebase yet.',
     auth_network_request_failed: 'No internet connection.', PERMISSION_DENIED: 'Permission denied.', try_again: 'Try again.',
+    bar_your_turn: 'Your turn — play a card', bar_your_lead: 'Your turn — you can play any card', bar_follow: 'Your turn — you must play {suit}',
+    bar_waiting: "{name}'s turn…", bar_choose: 'Your turn — choose the trump suit', bar_hakem: '{name} is choosing trump…',
+    bar_trick: '{name} took this trick', bar_next_hand: 'Next hand starts in a moment…', bar_hakem_pick: 'Choosing the Hakem…',
+    must_follow: 'You must play {suit}', wait_turn: "Wait, it's {name}'s turn", turn_label: 'Turn', tap_close: 'Tap to close',
   },
 };
 const AVATARS = ['🦁', '🐯', '🦊', '🐼', '🐨', '🐸', '🦉', '🐺', '🦄', '🐙', '🐬', '🦅'];
@@ -171,6 +179,7 @@ P.on('state', st => {
   render();
 });
 P.on('chat_history', list => { S.chat = list.slice(); renderChat(); });
+P.on('notice', code => { if (code && code !== 'not_choose_phase') toast(errText(code)); if (S.st) renderHand(S.st.game_state || {}); });
 P.on('chat', m => {
   S.chat.push(m); if (S.chat.length > 80) S.chat.shift();
   renderChat();
@@ -372,7 +381,8 @@ function renderSeats(g) {
     const extra = s.autoplay ? ` · ${t('autoplay_badge')}` : !s.connected ? ` · ${t('offline')}` : '';
     const cnt = r !== 0 && g && g.counts && g.counts[i] ? `<span class="cnt">${num(g.counts[i])} 🂠${extra}</span>` : extra ? `<span class="cnt">${extra}</span>` : '';
     const bubble = el.querySelector('.bubble');
-    el.innerHTML = `<div class="av ${team} ${s.connected ? '' : 'off'} ${isTurn ? 'turn' : ''}" data-seat="${i}">${s.avatar}${crown}</div><span class="nm">${esc(r === 0 && st.you === i ? t('you') : s.name)}</span>${cnt}`;
+    el.classList.toggle('is-turn', !!isTurn);
+    el.innerHTML = `<div class="av ${team} ${s.connected ? '' : 'off'} ${isTurn ? 'turn' : ''}" data-seat="${i}">${s.avatar}${crown}${isTurn ? `<span class="turn-tag">${t('turn_label')}</span>` : ''}</div><span class="nm">${esc(r === 0 && st.you === i ? t('you') : s.name)}</span>${cnt}`;
     if (bubble) el.appendChild(bubble);
   }
 }
@@ -441,21 +451,60 @@ function renderHand(g) {
     handEl.style.setProperty('--ov', ov + 'px');
   }
   const prevG = S.prev?.game_state;
-  if (myTurn && !(prevG && prevG.phase === 'play' && prevG.turn === st.you)) sfx.turn();
+  if (myTurn && !(prevG && prevG.phase === 'play' && prevG.turn === st.you)) {
+    sfx.turn();
+    try { if (navigator.vibrate) navigator.vibrate(60); } catch {}
+  }
+  renderTurnBar(g);
 }
-$('hand').addEventListener('click', e => {
-  const el = e.target.closest('.card.legal'); if (!el) return;
-  const id = el.dataset.id;
-  if (touch && S.sel !== id) { S.sel = id; renderHand(S.st.game_state); return; }
-  S.sel = null;
-  el.style.visibility = 'hidden';
-  act('play', { card: id });
+function renderTurnBar(g) {
+  const st = S.st, bar = $('turnBar'); if (!bar) return;
+  let text = '', mine = false;
+  const you = st.you;
+  if (g.phase === 'pick_hakem') text = t('bar_hakem_pick');
+  else if (g.phase === 'choose_trump') { mine = g.hakem === you; text = mine ? t('bar_choose') : t('bar_hakem', { name: esc(seatName(g.hakem)) }); }
+  else if (g.phase === 'play') {
+    mine = g.turn === you;
+    if (mine) {
+      const led = g.trick.length ? g.trick[0].card.s : null;
+      const canFollow = led && g.hand.some(c => c.s === led);
+      text = !led ? t('bar_your_lead') : canFollow ? t('bar_follow', { suit: SUIT_SYM[led] + ' ' + t(led) }) : t('bar_your_turn');
+    } else text = t('bar_waiting', { name: esc(seatName(g.turn)) });
+  }
+  else if (g.phase === 'trick_done') text = t('bar_trick', { name: esc(seatName(g.trickWinner)) });
+  else if (g.phase === 'hand_over') text = t('bar_next_hand');
+  bar.innerHTML = text;
+  bar.classList.toggle('mine', mine);
+  bar.classList.toggle('hidden', !text);
+}
+let playing = false;
+$('hand').addEventListener('click', async e => {
+  const el = e.target.closest('.card'); if (!el || !S.st) return;
+  const g = S.st.game_state; if (!g) return;
+  if (g.phase !== 'play' || g.turn !== S.st.you) {
+    if (g.phase === 'play') toast(t('wait_turn', { name: seatName(g.turn) }));
+    return shake(el);
+  }
+  if (!el.classList.contains('legal')) {
+    const led = g.trick.length ? g.trick[0].card.s : null;
+    if (led) toast(t('must_follow', { suit: SUIT_SYM[led] + ' ' + t(led) }));
+    return shake(el);
+  }
+  if (playing) return;
+  playing = true;
+  el.classList.add('playing');
+  const r = await act('play', { card: el.dataset.id });
+  playing = false;
+  if (!r.ok) { el.classList.remove('playing'); renderHand(S.st.game_state); }
 });
+function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); try { navigator.vibrate && navigator.vibrate(30); } catch {} }
 
 function renderOverlays(g) {
   const st = S.st, prevG = S.prev?.game_state;
   if (g.phase === 'choose_trump' && g.hakem === st.you) {
-    if (S.overlayKind !== 'trump') openTrump(g);
+    const key = g.handNo + ':' + g.hand.map(c => c.id).join(',');
+    if (S.trumpSent === g.handNo) return;
+    if (S.overlayKind !== 'trump' || S.trumpKey !== key) { S.trumpKey = key; openTrump(g); }
     return;
   }
   if (g.phase === 'hand_over' && prevG?.phase !== 'hand_over') { openHandOver(g); return; }
@@ -464,16 +513,20 @@ function renderOverlays(g) {
 }
 function openOverlay(html, kind) { S.overlayKind = kind; $('sheet').innerHTML = html; $('overlay').classList.remove('hidden'); }
 function closeOverlay() { S.overlayKind = null; $('overlay').classList.add('hidden'); }
-$('overlay').addEventListener('click', e => { if (e.target.id === 'overlay' && S.overlayKind === 'menu') closeOverlay(); });
+$('overlay').addEventListener('click', e => {
+  if (S.overlayKind === 'hand' || (e.target.id === 'overlay' && S.overlayKind === 'menu')) closeOverlay();
+});
 
 function openTrump(g) {
-  const five = g.hand.map(c => cardHTML(c)).join('');
+  const five = g.hand.length ? g.hand.map(c => cardHTML(c)).join('') : '<p class="muted">…</p>';
   const btns = ['S', 'H', 'D', 'C'].map(s => `<button class="${'HD'.includes(s) ? 'red' : ''}" data-suit="${s}">${SUIT_SYM[s]}<span>${t(s)}</span></button>`).join('');
   openOverlay(`<h3>${t('choose_trump_title')} 👑</h3><p class="muted">${t('choose_trump_hint')}</p><div class="five">${five}</div><div class="suit-grid">${btns}</div>`, 'trump');
   $('sheet').querySelector('.suit-grid').onclick = async e => {
-    const b = e.target.closest('button'); if (!b) return;
+    const b = e.target.closest('button'); if (!b || S.trumpSent === g.handNo) return;
+    S.trumpSent = g.handNo;
+    $('sheet').querySelectorAll('.suit-grid button').forEach(x => { x.disabled = true; x.classList.toggle('picked', x === b); });
     const r = await act('choose_trump', { suit: b.dataset.suit });
-    if (r.ok) closeOverlay();
+    if (r.ok) closeOverlay(); else { S.trumpSent = null; S.trumpKey = null; renderOverlays(S.st.game_state); }
   };
 }
 function openHandOver(g) {
@@ -485,7 +538,7 @@ function openHandOver(g) {
   openOverlay(`<div class="center"><h3>${won ? t('hand_won_us') : t('hand_won_them')}</h3>
     <div class="big-result">${kind}</div>
     <div class="score-line"><span>${t('us')} <b>${num(g.scores[us])}</b></span><span>${t('them')} <b>${num(g.scores[1 - us])}</b></span></div>
-    <p class="muted">${t('to')} ${num(g.target)}</p></div>`, 'hand');
+    <p class="muted">${t('to')} ${num(g.target)}</p><p class="muted small">${t('tap_close')}</p></div>`, 'hand');
 }
 function openMatchOver(g) {
   const won = g.matchWinner === myTeam();

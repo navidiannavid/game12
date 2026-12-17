@@ -174,6 +174,8 @@ class OnlineRoom {
     this.listen('presence', s => { this.presence = s.val() || {}; this.syncPresence(); this.render(); });
     this.listen('pub', s => { this.pub = s.val(); this.afterPub(); this.render(); });
     this.listen('hands/' + me.uid, s => { this.hand = s.val() || []; this.render(); });
+    this.listen('errors/' + me.uid, s => { const e = s.val(); if (e && e.t > this.enteredAt) emit('notice', e.code); });
+    this.enteredAt = Date.now() - 1000;
     const chat = this.ref.child('chat').limitToLast(50);
     const onChat = s => {
       const m = s.val(); if (!m) return;
@@ -270,14 +272,26 @@ class OnlineRoom {
   watchHost() {
     clearTimeout(this.hostWatch);
     if (!this.meta || this.isHost() || this.you() < 0) return;
-    if (this.presence[this.meta.host] === true) return;
+    const hostGone = this.presence[this.meta.host] !== true;
+    const stalled = this.status === 'playing' && this.meta.stallAt && serverNow() > this.meta.stallAt;
+    const wait = hostGone ? 6000 : stalled ? 500 : (this.status === 'playing' && this.meta.stallAt ? Math.max(500, this.meta.stallAt - serverNow() + 300) : 0);
+    if (!wait) return;
     this.hostWatch = setTimeout(async () => {
-      if (!this.meta || this.presence[this.meta.host] === true || this.isHost()) return;
-      const first = this.seats.find(s => s && s.kind === 'human' && this.presence[s.uid] === true);
+      if (!this.meta || this.isHost()) return;
+      const gone = this.presence[this.meta.host] !== true;
+      const stuck = this.status === 'playing' && this.meta.stallAt && serverNow() > this.meta.stallAt;
+      if (!gone && !stuck) return this.watchHost();
+      const first = this.seats.find(s => s && s.kind === 'human' && this.presence[s.uid] === true && s.uid !== this.meta.host);
       if (first && first.uid === me.uid) {
-        try { await this.ref.child('meta/host').set(me.uid); } catch (e) { console.warn('host claim', e.message); }
-      }
-    }, 6000);
+        try { await this.ref.child('meta/host').set(me.uid); } catch (e) { console.warn('host claim', e.message); setTimeout(() => this.watchHost(), 3000); }
+      } else setTimeout(() => this.watchHost(), 4000);
+    }, wait);
+  }
+  // وقتی میزبان صفحه را کوچک می‌کند، میزبانی به بازیکن دیگری داده می‌شود تا بازی گیر نکند
+  handOffIfHidden() {
+    if (!this.isHost() || this.status !== 'playing') return;
+    const next = this.seats.find(s => s && s.kind === 'human' && s.uid !== me.uid && this.presence[s.uid] === true);
+    if (next) this.ref.child('meta/host').set(next.uid).catch(e => console.warn('handoff', e.message));
   }
   async becomeHostIfNeeded() {
     if (this.status === 'playing' && !this.runner && !this.restoring) {
@@ -342,6 +356,8 @@ class OnlineRoom {
       if (this.seats[i] && !!this.seats[i].autoplay !== !!s.autoplay) up['seats/' + i + '/autoplay'] = !!s.autoplay;
     });
     if (pub.phase === 'match_over') up['meta/status'] = 'finished';
+    // اگر بازی تا این زمان جلو نرفت، بازیکن دیگری میزبان می‌شود
+    up['meta/stallAt'] = r.nextAt ? r.nextAt + 12000 : null;
     this.ref.update(up).catch(e => console.warn('publish', e.message));
   }
 
@@ -535,6 +551,9 @@ async function call(ev, data) {
 // ---------- راه‌اندازی ----------
 function boot() {
   guestProfile();
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+    if (document.hidden && room instanceof OnlineRoom) room.handOffIfHidden();
+  });
   if (!hasFirebase()) { emit('ready', profileView()); return; }
   try { initFirebase(); } catch (e) { console.error(e); emit('ready', profileView()); return; }
   auth.onAuthStateChanged(async user => {

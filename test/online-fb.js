@@ -27,7 +27,7 @@ function browser(name, search = '') {
   vm.createContext(ctx);
   for (const [f, src] of files) vm.runInContext(src, ctx, { filename: f });
   const P = ctx.Platform;
-  const b = { name, P, client, state: null, events: [], chat: [] };
+  const b = { name, P, client, ctx, state: null, events: [], chat: [] };
   P.on('state', s => { b.state = s; });
   P.on('ready', me => { b.me = me; });
   P.on('profile', me => { b.me = me; });
@@ -123,8 +123,17 @@ function autoplay(b) {
   await A.client.disconnect();
   console.log('… میزبان قطع شد');
   await until(() => B.state.isHost || C.state.isHost, 20000, 'host migrated');
-  const newHost = B.state.isHost ? 'B' : 'C';
+  let newHost = B.state.isHost ? 'B' : 'C';
   console.log('✓ میزبانی خودکار منتقل شد به ' + newHost);
+  // میزبان جدید «یخ می‌زند» (مثل صفحه‌ی کوچک‌شده) ولی وصل می‌ماند ← بازیکن دیگر باید جای او را بگیرد
+  const frozen = newHost === 'B' ? B : C, other = newHost === 'B' ? C : B;
+  const realST = frozen.ctx.setTimeout;
+  frozen.ctx.setTimeout = () => 0;
+  const t0 = Date.now();
+  await until(() => other.state.isHost, 70000, 'stall takeover');
+  console.log('✓ بازی گیر کرد و ' + other.name + ' بعد از ' + Math.round((Date.now() - t0) / 1000) + ' ثانیه میزبان شد');
+  frozen.ctx.setTimeout = realST;
+  newHost = other.name;
   // ادامه تا پایان مسابقه
   await until(() => B.state.game_state && B.state.game_state.phase === 'match_over', 180000, 'match over');
   const g = B.state.game_state;

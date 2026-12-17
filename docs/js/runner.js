@@ -73,9 +73,11 @@ class Runner {
     this.timers.clear(this.timer); this.timer = null;
     const prevDeadline = this.deadline;
     this.deadline = null;
+    this.nextAt = null;
     const g = this.engine;
     if (!g || this.stopped) return;
     const later = (ms, fn) => {
+      this.nextAt = this.now() + Math.max(0, ms);
       this.timer = this.timers.set(() => {
         this.timer = null;
         try { fn(); } catch (e) { console.error(e); }
@@ -85,7 +87,7 @@ class Runner {
     switch (g.phase) {
       case 'pick_hakem': return later(Math.min(2200 + (g.hakemReveal ? g.hakemReveal.length : 0) * 160, 7000), () => g.startHand());
       case 'trick_done': return later(1400, () => g.collectTrick());
-      case 'hand_over': return later(5000, () => g.startHand());
+      case 'hand_over': return later(3800, () => g.startHand());
       case 'match_over': return;
     }
     const seat = g.phase === 'choose_trump' ? g.hakem : g.turn;
