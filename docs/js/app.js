@@ -64,6 +64,10 @@ const I18N = {
     a_confirm_ban: '{name} مسدود شود؟', a_confirm_reset: 'امتیاز و تاریخچه‌ی {name} صفر شود؟', a_confirm_close: 'اتاق {code} بسته شود؟ بازیکنانش بیرون می‌روند.',
     a_new_name: 'اسم جدید', a_reason: 'دلیل (اختیاری)', confirm: 'تأیید', cancel: 'انصراف', done_ok: 'انجام شد ✓', a_no_rooms: 'اتاقی نیست.',
     a_joined: 'عضویت', a_last: 'آخرین بازدید', room_closed: 'این اتاق بسته شد.',
+
+    poker: 'پوکر', poker_desc: 'تگزاس هولدم، تا ۶ نفر. ژتون‌ها را جمع کن؛ آخرین نفری که ژتون دارد برنده است.', hokm_short: 'حکم ♠',
+    pick_game: 'انتخاب بازی', photo_pick: '📷 عکس خودم', photo_remove: 'حذف عکس', photo_saved: 'عکس پروفایل ذخیره شد', bad_photo: 'این فایل عکس نیست.',
+    need_players: 'برای شروع پوکر حداقل ۲ نفر لازم است. یک ربات اضافه کن یا منتظر دوستت بمان.', poker_invite_text: 'بیا پوکر بازی کنیم! کد اتاق: {code}',
     must_follow: 'باید از خال {suit} بازی کنی', wait_turn: 'صبر کن، نوبت {name} است', turn_label: 'نوبت', tap_close: 'برای بستن بزن',
   },
   en: {
@@ -126,6 +130,10 @@ const I18N = {
     a_confirm_ban: 'Block {name}?', a_confirm_reset: "Reset {name}'s score and history?", a_confirm_close: 'Close room {code}? Its players will be removed.',
     a_new_name: 'New name', a_reason: 'Reason (optional)', confirm: 'Confirm', cancel: 'Cancel', done_ok: 'Done ✓', a_no_rooms: 'No rooms.',
     a_joined: 'Joined', a_last: 'Last seen', room_closed: 'This room was closed.',
+
+    poker: 'Poker', poker_desc: "Texas Hold'em, up to 6 players. Win the chips; last player with chips wins.", hokm_short: 'Hokm ♠',
+    pick_game: 'Choose a game', photo_pick: '📷 My photo', photo_remove: 'Remove photo', photo_saved: 'Profile photo saved', bad_photo: 'That file is not a picture.',
+    need_players: 'Poker needs at least 2 players. Add a bot or wait for a friend.', poker_invite_text: "Let's play poker! Room code: {code}",
     must_follow: 'You must play {suit}', wait_turn: "Wait, it's {name}'s turn", turn_label: 'Turn', tap_close: 'Tap to close',
   },
 };
@@ -145,6 +153,11 @@ const S = {
 };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// عکس پروفایل یا ایموجی
+function avHTML(o) {
+  if (o && o.photo) return `<img class="av-img" src="${esc(o.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">`;
+  return esc((o && o.avatar) || '🙂');
+}
 function t(k, p = {}) {
   let s = (I18N[S.lang] && I18N[S.lang][k]) ?? I18N.fa[k] ?? k;
   for (const [a, b] of Object.entries(p)) s = s.replace('{' + a + '}', b);
@@ -189,12 +202,12 @@ P.on('connect', () => $('conn').classList.add('hidden'));
 P.on('disconnect', () => { if (S.me && !S.me.guest) $('conn').classList.remove('hidden'); });
 P.on('ready', me => {
   S.me = me; S.name = me.name; S.avatar = me.avatar;
-  $('nameInput').value = me.name || ''; $('avatarBtn').textContent = me.avatar;
+  $('nameInput').value = me.name || ''; $('avatarBtn').innerHTML = avHTML(me);
   $('auth').classList.add('hidden');
   renderAccount();
   if (!S.st) { showScreen('home'); loadPublic(); }
 });
-P.on('profile', me => { S.me = me; renderAccount(); });
+P.on('profile', me => { S.me = me; $('avatarBtn').innerHTML = avHTML(me); renderAccount(); });
 P.on('signed_out', me => {
   S.me = me; S.st = null; closeOverlay();
   if (store.get('guest', false)) { call('guest'); return; }
@@ -268,7 +281,7 @@ function renderAccount() {
 }
 async function openProfile() {
   const me = S.me, st = me.stats || {};
-  openOverlay(`<h3>${me.avatar} ${esc(me.name)}</h3><p class="muted">${esc(me.email || '')}</p>
+  openOverlay(`<h3 class="prof-h"><span class="f-av big">${avHTML(me)}</span> ${esc(me.name)}</h3><p class="muted">${esc(me.email || '')}</p>
     <div class="stats-grid">${['played', 'won', 'lost', 'kots', 'points'].map(k => `<div><b>${num(st[k] || 0)}</b><span>${t('stats_' + k)}</span></div>`).join('')}</div>
     <h4>${t('history_title')}</h4><div class="hist" id="histList"><p class="muted">…</p></div>
     ${me.canClaimAdmin ? `<button class="link" id="claimBtn">${t('claim_admin')}</button>` : ''}
@@ -288,20 +301,21 @@ async function openBoard() {
   $('bClose').onclick = closeOverlay;
   const r = await call('leaderboard');
   const el = $('boardList'); if (!el) return;
-  el.innerHTML = r.ok && r.list.length ? r.list.map((u, i) => `<div class="h-row ${u.uid === S.me.uid ? 'me' : ''}"><b>${num(i + 1)}</b><span>${u.avatar || ''} ${esc(u.name)}</span><span>${num(u.stats.points || 0)} · ${num(u.stats.won || 0)} ${t('stats_won')}</span></div>`).join('') : `<p class="muted">${t('no_history')}</p>`;
+  el.innerHTML = r.ok && r.list.length ? r.list.map((u, i) => `<div class="h-row ${u.uid === S.me.uid ? 'me' : ''}"><b>${num(i + 1)}</b><span class="lb-name"><span class="f-av sm">${avHTML(u)}</span> ${esc(u.name)}</span><span>${num(u.stats.points || 0)} · ${num(u.stats.won || 0)} ${t('stats_won')}</span></div>`).join('') : `<p class="muted">${t('no_history')}</p>`;
 }
 
 // ---------------- ابزار ----------------
 let toastT;
 function toast(msg) { const el = $('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.add('hidden'), 2600); }
-function showScreen(id) { for (const s of ['home', 'room', 'game']) $(s).classList.toggle('hidden', s !== id); }
+function showScreen(id) { for (const s of ['home', 'room', 'game', 'poker']) $(s).classList.toggle('hidden', s !== id); }
 function applyLang() {
   document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === 'fa' ? 'rtl' : 'ltr';
   document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t(el.dataset.t); });
   document.querySelectorAll('[data-tp]').forEach(el => { el.placeholder = t(el.dataset.tp); });
   $('langBtn').textContent = S.lang === 'fa' ? 'EN' : 'فا';
   $('soundBtn').textContent = S.sound ? '🔊' : '🔇';
-  document.title = t('brand') + ' — ' + t('hokm');
+  document.title = t('brand');
+  renderGamePick();
   renderCatalog(); render();
 }
 function cardHTML(c, cls = '') {
@@ -310,7 +324,8 @@ function cardHTML(c, cls = '') {
   const trump = S.st?.game_state?.trump === c.s ? ' trumpcard' : '';
   return `<div class="card s-${c.s}${c.r > 10 ? ' face' : ''}${trump} ${cls}" data-id="${c.id}"><b>${r}</b><i>${sym}</i><span class="pip">${sym}</span></div>`;
 }
-const rel = seat => { const you = S.st && S.st.you >= 0 ? S.st.you : 0; return (seat - you + 4) % 4; };
+const nSeats = () => (S.st && S.st.seats ? S.st.seats.length : 4);
+const rel = seat => { const n = nSeats(); const you = S.st && S.st.you >= 0 ? S.st.you : 0; return (seat - you + n) % n; };
 const myTeam = () => (S.st && S.st.you >= 0 ? S.st.you : 0) % 2;
 const seatName = i => { const s = S.st?.seats[i]; return s ? (S.st.you === i ? t('you') : s.name) : '?'; };
 
@@ -357,7 +372,7 @@ function renderFriendList() {
   el.innerHTML = S.friends.length ? S.friends.map(f => {
     const here = inRoom && f.room === S.st.code;
     const state = f.online ? (f.room ? t('in_game') : t('online_now')) : t('offline_since');
-    return `<div class="f-row"><span class="f-av">${f.avatar || '🙂'}<i class="st ${f.online ? 'on' : ''}"></i></span>
+    return `<div class="f-row"><span class="f-av">${avHTML(f)}<i class="st ${f.online ? 'on' : ''}"></i></span>
       <span class="f-name">${esc(f.name)}<small>${state}</small></span>
       ${inRoom && !here ? `<button class="btn small primary" data-inv="${f.uid}">${t('invite')}</button>` : here ? '<span class="muted">✓</span>' : ''}
       <button class="x" data-rm="${f.uid}" aria-label="remove">×</button></div>`;
@@ -372,7 +387,7 @@ P.on('invite', inv => {
   sfx.turn(); try { navigator.vibrate && navigator.vibrate([80, 60, 80]); } catch {}
   const prevKind = S.overlayKind;
   if (['trump', 'match'].includes(prevKind)) return; // وسط کار مهم مزاحم نشویم
-  openOverlay(`<div class="center invite-card"><div class="inv-av">${inv.avatar || '🙂'}</div><h3>${t('invite_title', { name: esc(inv.name) })}</h3><p class="muted">${t('hokm')} · ${esc(inv.room)}</p></div>
+  openOverlay(`<div class="center invite-card"><div class="inv-av f-av big">${avHTML(inv)}</div><h3>${t('invite_title', { name: esc(inv.name) })}</h3><p class="muted">${t(inv.game === 'poker' ? 'poker' : 'hokm')} · ${esc(inv.room)}</p></div>
     <div class="row"><button class="btn" id="invNo">${t('later')}</button><button class="btn primary" id="invYes">${t('join_game')}</button></div>`, 'invite');
   $('invNo').onclick = () => { closeOverlay(); call('answer_invite', { from: inv.from, accept: false }); };
   $('invYes').onclick = async () => { closeOverlay(); await act('answer_invite', { from: inv.from, room: inv.room, accept: true }); };
@@ -407,7 +422,7 @@ function renderAdmin() {
     ? `<input class="a-search" id="aSearch" value="${esc(adminQ)}" placeholder="${t('a_search')}">
        <div class="a-list">${users.map(u => `
         <div class="a-row ${u.banned ? 'banned' : ''}">
-          <span class="f-av">${u.avatar || '🙂'}<i class="st ${u.online ? 'on' : ''}"></i></span>
+          <span class="f-av">${avHTML(u)}<i class="st ${u.online ? 'on' : ''}"></i></span>
           <span class="f-name">${esc(u.name || '?')} ${u.banned ? `<em>${t('a_banned_tag')}</em>` : ''}<small>${num(u.stats.played || 0)} ${t('a_games')} · ${num(u.stats.points || 0)} ${t('stats_points')} · <bdi dir="ltr">${esc(u.code || '')}</bdi></small>
             <small>${t('a_joined')}: ${fmtDate(u.createdAt)} · ${t('a_last')}: ${u.online ? t('online_now') : fmtDate(u.lastSeen)}</small></span>
           ${u.admin ? '<span class="muted">👑</span>' : `<span class="a-acts">
@@ -449,13 +464,24 @@ function adminAction(kind, uid, code) {
 }
 
 // ---------------- خانه ----------------
+S.game = store.get('game', 'hokm');
+function renderGamePick() {
+  const el = $('gamePick'); if (!el) return;
+  el.innerHTML = [['hokm', '♠', 'hokm'], ['poker', '🂡', 'poker']].map(([k, ic, lbl]) =>
+    `<button class="gp ${S.game === k ? 'on' : ''}" data-game="${k}" role="tab" aria-selected="${S.game === k}"><span>${ic}</span>${t(lbl)}</button>`).join('');
+  $('heroTitle').textContent = t(S.game);
+  $('heroDesc').textContent = t(S.game + '_desc');
+  $('heroArt').classList.toggle('poker', S.game === 'poker');
+}
 function renderCatalog() {
-  const games = [['shelem', '🃏'], ['poker', '♠️'], ['backgammon', '🎲'], ['crossword', '🔤'], ['kids', '🧩'], ['strategy', '🏰']];
+  const games = [['shelem', '🃏'], ['backgammon', '🎲'], ['crossword', '🔤'], ['kids', '🧩'], ['strategy', '🏰']];
   $('catalog').innerHTML = games.map(([k, ic]) =>
     `<div class="game-tile"><div class="ic">${ic}</div><b>${t(k)}</b><small>${t(k + '_d')} · ${t('soon')}</small></div>`).join('');
 }
 function renderAvatarPicker() {
-  $('avatarPicker').innerHTML = AVATARS.map(a => `<button class="${a === S.avatar ? 'on' : ''}" data-a="${a}">${a}</button>`).join('');
+  $('avatarPicker').innerHTML = `<button class="photo-btn" data-photo="1">${t('photo_pick')}</button>` +
+    (S.me && S.me.photo ? `<button class="photo-btn" data-nophoto="1">${t('photo_remove')}</button>` : '') +
+    AVATARS.map(a => `<button class="${!S.me?.photo && a === S.avatar ? 'on' : ''}" data-a="${a}">${a}</button>`).join('');
 }
 async function saveProfile() {
   const v = $('nameInput').value.trim().slice(0, 18);
@@ -466,20 +492,44 @@ async function loadPublic() {
   const r = await call('public_rooms');
   if (!r.ok || !r.rooms.length) { $('publicRooms').innerHTML = ''; return; }
   $('publicRooms').innerHTML = `<div class="muted">${t('open_rooms')}</div>` + r.rooms.map(x =>
-    `<div class="pr"><span>${esc(x.players.join('، ') || x.code)} · ${t('free_seats', { n: num(x.free) })}</span><button class="btn small" data-join="${x.code}">${t('join')}</button></div>`).join('');
+    `<div class="pr"><span><b>${t(x.game === 'poker' ? 'poker' : 'hokm')}</b> · ${esc(x.players.join('، ') || x.code)} · ${t('free_seats', { n: num(x.free) })}</span><button class="btn small" data-join="${x.code}">${t('join')}</button></div>`).join('');
 }
 
 $('nameInput').addEventListener('change', saveProfile);
 $('avatarBtn').onclick = () => { renderAvatarPicker(); $('avatarPicker').classList.toggle('hidden'); };
-$('avatarPicker').onclick = e => {
-  const a = e.target.closest('button')?.dataset.a; if (!a) return;
-  S.avatar = a; $('avatarBtn').textContent = a; $('avatarPicker').classList.add('hidden'); saveProfile();
+$('avatarPicker').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.photo) return $('photoInput').click();
+  if (b.dataset.nophoto) { $('avatarPicker').classList.add('hidden'); await act('profile', { photo: null }); return; }
+  const a = b.dataset.a; if (!a) return;
+  S.avatar = a; $('avatarPicker').classList.add('hidden');
+  await call('profile', { name: S.name, avatar: a, photo: null });
+};
+// عکس: برش مربعی، کوچک‌سازی و فشرده‌سازی روی خود دستگاه
+$('photoInput').onchange = async e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  if (!/^image\//.test(f.type)) return toast(t('bad_photo'));
+  try {
+    const url = URL.createObjectURL(f);
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const size = 160, c = document.createElement('canvas'); c.width = c.height = size;
+    const k = Math.min(img.naturalWidth, img.naturalHeight);
+    c.getContext('2d').drawImage(img, (img.naturalWidth - k) / 2, (img.naturalHeight - k) / 2, k, k, 0, 0, size, size);
+    URL.revokeObjectURL(url);
+    let q = 0.82, data = c.toDataURL('image/jpeg', q);
+    while (data.length > 36000 && q > 0.3) { q -= 0.12; data = c.toDataURL('image/jpeg', q); }
+    $('avatarPicker').classList.add('hidden');
+    const r = await act('profile', { photo: data });
+    if (r.ok) toast(t('photo_saved'));
+  } catch (err) { toast(t('bad_photo')); }
 };
 $('langBtn').onclick = () => { S.lang = S.lang === 'fa' ? 'en' : 'fa'; store.set('lang', S.lang); applyLang(); };
 $('soundBtn').onclick = () => { S.sound = !S.sound; store.set('sound', S.sound); applyLang(); };
-$('soloBtn').onclick = async () => { await saveProfile(); act('create_room', { solo: true, target: store.get('target', 7) }); };
-$('createBtn').onclick = async () => { await saveProfile(); act('create_room', { target: store.get('target', 7) }); };
-$('quickBtn').onclick = async () => { await saveProfile(); act('quick_match', { game: 'hokm' }); };
+$('gamePick').onclick = e => { const b = e.target.closest('[data-game]'); if (!b) return; S.game = b.dataset.game; store.set('game', S.game); renderGamePick(); };
+$('soloBtn').onclick = async () => { await saveProfile(); act('create_room', { solo: true, target: store.get('target', 7), game: S.game }); };
+$('createBtn').onclick = async () => { await saveProfile(); act('create_room', { target: store.get('target', 7), game: S.game }); };
+$('quickBtn').onclick = async () => { await saveProfile(); act('quick_match', { game: S.game }); };
 $('joinForm').onsubmit = async e => { e.preventDefault(); await saveProfile(); const c = $('codeInput').value.trim(); if (c) act('join_room', { code: c }); };
 $('publicRooms').onclick = async e => { const c = e.target.dataset.join; if (c) { await saveProfile(); act('join_room', { code: c }); } };
 
@@ -488,24 +538,27 @@ function inviteLink() { return location.origin + location.pathname + '?room=' + 
 function renderRoom() {
   const st = S.st;
   $('roomCode').textContent = st.code;
-  $('waLink').href = 'https://wa.me/?text=' + encodeURIComponent(t('invite_text', { code: st.code }) + '\n' + inviteLink());
+  $('waLink').href = 'https://wa.me/?text=' + encodeURIComponent(t(st.game === 'poker' ? 'poker_invite_text' : 'invite_text', { code: st.code }) + '\n' + inviteLink());
+  $('roomTitle').textContent = t(st.game === 'poker' ? 'poker' : 'hokm') + ' · ' + t('waiting_room');
   const slot = i => {
     const s = st.seats[i];
-    const teamCls = i % 2 === 0 ? 'team-us' : '';
+    const teamCls = st.game === 'poker' ? 'team-us' : i % 2 === 0 ? 'team-us' : '';
     if (!s) {
       const hostBtns = st.isHost ? `<div class="tiny"><button data-bot="${i}">${t('add_bot')}</button></div>` : '';
       return `<div class="slot s${rel(i)}"><button class="empty" data-sit="${i}" aria-label="${t('sit_here')}">＋</button><span class="nm">${t('sit_here')}</span>${hostBtns}</div>`;
     }
     const tag = s.kind === 'bot' ? t('bot') : s.isHost ? t('host') : '';
     const canRemove = st.isHost && st.you !== i;
-    return `<div class="slot s${rel(i)}"><div class="av ${teamCls} ${s.connected ? '' : 'off'}">${s.avatar}</div>
+    return `<div class="slot s${rel(i)}"><div class="av ${teamCls} ${s.connected ? '' : 'off'}">${avHTML(s)}</div>
       <span class="nm">${esc(st.you === i ? t('you') : s.name)}</span>
       <div class="tiny">${tag ? `<span class="cnt">${tag}</span>` : ''}${canRemove ? `<button data-clear="${i}">${t('remove')}</button>` : ''}</div></div>`;
   };
-  $('seatGrid').innerHTML = [0, 1, 2, 3].map(slot).join('') + `<div class="teams">${t('team_note')}</div>`;
+  const poker = st.game === 'poker';
+  $('seatGrid').classList.toggle('six', poker);
+  $('seatGrid').innerHTML = st.seats.map((_, i) => slot(i)).join('') + (poker ? '' : `<div class="teams">${t('team_note')}</div>`);
   const tg = [3, 5, 7, 10].map(n => `<button class="${st.target === n ? 'on' : ''}" data-target="${n}" ${st.isHost ? '' : 'disabled'}>${num(n)}</button>`).join('');
   const vis = st.isHost ? `<div class="seg"><span>${t('visibility')}</span><button class="${!st.isPublic ? 'on' : ''}" data-pub="0">${t('private')}</button><button class="${st.isPublic ? 'on' : ''}" data-pub="1">${t('public')}</button></div>` : '';
-  $('roomSettings').innerHTML = `<div class="seg"><span>${t('target_label')}</span>${tg}</div>${vis}`;
+  $('roomSettings').innerHTML = (poker ? '' : `<div class="seg"><span>${t('target_label')}</span>${tg}</div>`) + vis;
   $('startBtn').classList.toggle('hidden', !st.isHost);
   $('startHint').textContent = st.isHost ? t('start_hint') : t('wait_host');
 }
@@ -534,7 +587,7 @@ async function leave() { await call('leave_room'); S.st = null; S.chat = []; clo
 function renderScore(g) {
   const us = myTeam(), them = 1 - us;
   const st = S.st;
-  const team = tm => [0, 1, 2, 3].filter(i => i % 2 === tm).map(i => st.seats[i] ? st.seats[i].avatar : '');
+  const team = tm => [0, 1, 2, 3].filter(i => i % 2 === tm).map(i => st.seats[i] ? `<span class="mini-av">${avHTML(st.seats[i])}</span>` : '');
   const pips = (n, cls) => Array.from({ length: 7 }, (_, i) => `<i class="pip-dot ${i < n ? 'on ' + cls : ''}"></i>`).join('');
   const showTricks = g.phase !== 'pick_hakem' && g.phase !== 'choose_trump';
   const trump = g.trump ? `<span class="sb-trump ${'HD'.includes(g.trump) ? 'red' : ''}" title="${t(g.trump)}">${SUIT_SYM[g.trump]}</span>` : `<span class="sb-trump empty">?</span>`;
@@ -564,7 +617,7 @@ function renderSeats(g) {
     const cnt = r !== 0 && g && g.counts && g.counts[i] ? `<span class="cnt">${num(g.counts[i])} 🂠${extra}</span>` : extra ? `<span class="cnt">${extra}</span>` : '';
     const bubble = el.querySelector('.bubble');
     el.classList.toggle('is-turn', !!isTurn);
-    el.innerHTML = `<div class="av ${team} ${s.connected ? '' : 'off'} ${isTurn ? 'turn' : ''}" data-seat="${i}">${s.avatar}${crown}${isTurn ? `<span class="turn-tag">${t('turn_label')}</span>` : ''}</div><span class="nm">${esc(r === 0 && st.you === i ? t('you') : s.name)}</span>${cnt}`;
+    el.innerHTML = `<div class="av ${team} ${s.connected ? '' : 'off'} ${isTurn ? 'turn' : ''}" data-seat="${i}">${avHTML(s)}${crown}${isTurn ? `<span class="turn-tag">${t('turn_label')}</span>` : ''}</div><span class="nm">${esc(r === 0 && st.you === i ? t('you') : s.name)}</span>${cnt}`;
     if (bubble) el.appendChild(bubble);
   }
 }
@@ -763,11 +816,12 @@ function renderChat() {
   const log = $('chatLog');
   log.innerHTML = S.chat.map(m => m.sys
     ? `<div class="sys">${esc(t(m.key, m.params || {}))}</div>`
-    : `<div class="m"><b>${m.avatar || ''} ${esc(m.name)}</b>${esc(m.emote || m.text)}</div>`).join('');
+    : `<div class="m"><b>${m.photo ? '' : esc(m.avatar || '')} ${esc(m.name)}</b>${esc(m.emote || m.text)}</div>`).join('');
   log.scrollTop = log.scrollHeight;
 }
 function showBubble(seat, text, emo) {
   if (!S.st || S.st.status === 'waiting') return;
+  if (S.st.game === 'poker') return window.PokerUI && window.PokerUI.bubble(seat, text, emo);
   const el = $('seat' + rel(seat)); if (!el) return;
   el.querySelector('.bubble')?.remove();
   const b = document.createElement('div'); b.className = 'bubble' + (emo ? ' emo' : ''); b.textContent = text;
@@ -784,13 +838,16 @@ function render() {
   const st = S.st;
   if (!st) return;
   if (st.status === 'waiting') { closeOverlayIfGame(); showScreen('room'); renderRoom(); return; }
+  if (st.game === 'poker') { showScreen('poker'); if (st.game_state) window.PokerUI.render(st, S.prev && S.prev.game === 'poker' ? S.prev : null); return; }
   showScreen('game');
   const g = st.game_state; if (!g) return;
   renderScore(g); renderSeats(g); renderCenter(g); renderHand(g); renderOverlays(g);
 }
 function closeOverlayIfGame() { if (['trump', 'hand', 'match'].includes(S.overlayKind)) closeOverlay(); }
 
-window.addEventListener('resize', () => { if (S.st?.game_state) renderHand(S.st.game_state); });
+window.addEventListener('resize', () => { if (S.st?.game_state && S.st.game !== 'poker') renderHand(S.st.game_state); });
+// ابزارهای مشترک برای میز پوکر
+window.DH = { S, $, t, num, esc, act, call, cardHTML, avHTML, sfx, toast, openOverlay, closeOverlay, openMenu, openFriends, leave, rel, store, I18N };
 applyLang();
 P.boot();
 })();

@@ -35,10 +35,12 @@
       </label>
     </div>
     <div class="avatar-picker hidden" id="avatarPicker"></div>
+    <input type="file" id="photoInput" accept="image/*" hidden>
     <div class="account-row" id="accountRow"></div>
 
     <div class="hero-game">
-      <div class="hero-art" aria-hidden="true">
+      <div class="game-pick" id="gamePick" role="tablist"></div>
+      <div class="hero-art" id="heroArt" aria-hidden="true">
         <div class="fan">
           <div class="card big s-H"><b>A</b><i>♥</i></div>
           <div class="card big s-S"><b>K</b><i>♠</i></div>
@@ -47,8 +49,8 @@
         </div>
       </div>
       <div class="hero-body">
-        <h2 data-t="hokm">حکم</h2>
-        <p class="muted" data-t="hokm_desc">چهار نفره، دو تیم. اولین تیمی که ۷ دست ببرد، برنده‌ی دور است.</p>
+        <h2 id="heroTitle">حکم</h2>
+        <p class="muted" id="heroDesc"></p>
         <div class="hero-actions">
           <button class="btn primary" id="soloBtn" data-t="play_bots">بازی با ربات‌ها</button>
           <button class="btn" id="createBtn" data-t="create_room">ساخت اتاق با دوستان</button>
@@ -71,7 +73,7 @@
   <section id="room" class="screen hidden">
     <header class="bar">
       <button class="icon-btn" id="roomLeave" aria-label="Leave">✕</button>
-      <h2 data-t="waiting_room">اتاق انتظار</h2>
+      <h2 id="roomTitle">اتاق انتظار</h2>
       <span></span>
     </header>
     <div class="invite">
@@ -134,6 +136,28 @@
     </div>
   </div>
 
+  <!-- ===== میز پوکر ===== -->
+  <section id="poker" class="screen hidden">
+    <header class="game-bar">
+      <button class="icon-btn" id="pkMenu" aria-label="Menu">☰</button>
+      <div class="pk-info" id="pkInfo"></div>
+      <button class="icon-btn chat-btn" id="pkChat" aria-label="Chat">💬</button>
+    </header>
+    <div class="pk-table-wrap">
+      <div class="pk-table" id="pkTable">
+        <div class="pk-felt"></div>
+        <div class="pk-center">
+          <div class="pk-pot" id="pkPot"></div>
+          <div class="pk-board" id="pkBoard"></div>
+          <div class="pk-msg" id="pkMsg"></div>
+        </div>
+        <div id="pkSeats"></div>
+      </div>
+    </div>
+    <div class="pk-me" id="pkMe"></div>
+    <div class="pk-actions" id="pkActions"></div>
+  </section>
+
   <!-- ===== لایه‌ها ===== -->
   <div class="overlay hidden" id="overlay"><div class="sheet" id="sheet"></div></div>
   <aside class="drawer hidden" id="chatDrawer">
@@ -151,7 +175,11 @@
 <script src="js/engine.js"></script>
 <script src="js/bot.js"></script>
 <script src="js/runner.js"></script>
+<script src="js/poker-engine.js"></script>
+<script src="js/poker-bot.js"></script>
+<script src="js/poker-runner.js"></script>
 <script src="js/platform.js"></script>
 <script src="js/app.js"></script>
+<script src="js/poker-ui.js"></script>
 </body>
 </html>

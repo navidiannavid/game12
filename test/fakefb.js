@@ -61,7 +61,7 @@ function evalRule(expr, ctx) {
   if (typeof expr === 'boolean') return expr;
   let fn = compiled.get(expr);
   if (!fn) {
-    const js = expr.replace(/([^=!])==([^=])/g, '$1===$2').replace(/!=([^=])/g, '!==$1');
+    const js = expr.replace(/\.beginsWith\(/g, '.startsWith(').replace(/\.endsWith\(/g, '.endsWith(').replace(/([^=!])==([^=])/g, '$1===$2').replace(/!=([^=])/g, '!==$1');
     fn = new Function('auth', 'data', 'newData', 'root', 'newRoot', 'vars', 'now', 'with (vars) { return (' + js + '); }');
     compiled.set(expr, fn);
   }

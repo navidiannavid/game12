@@ -9,6 +9,9 @@
         ".write": "auth != null && (auth.uid == $uid || root.child('admins/' + auth.uid).val() == true)",
         "name": {
           ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18"
+        },
+        "photo": {
+          ".validate": "newData.isString() && newData.val().length < 40000 && (newData.val().beginsWith('data:image/') || newData.val().beginsWith('https://'))"
         }
       }
     },

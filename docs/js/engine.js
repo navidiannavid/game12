@@ -214,7 +214,19 @@ class HokmGame {
 
 // ذخیره و بازیابی کامل وضعیت (برای انتقال میزبانی)
 HokmGame.prototype.toJSON = function () { return Object.assign({}, this); };
-HokmGame.fromJSON = function (o) { const g = new HokmGame(); Object.assign(g, JSON.parse(JSON.stringify(o))); return g; };
+HokmGame.fromJSON = function (o) {
+  const g = new HokmGame(); Object.assign(g, JSON.parse(JSON.stringify(o)));
+  const arr = v => Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : []);
+  const four = v => { const a = arr(v); return [0, 1, 2, 3].map(i => arr(a[i])); };
+  g.hands = four(g.hands); g.voids = four(g.voids);
+  g.trick = arr(g.trick); g.played = arr(g.played); g.deck = arr(g.deck);
+  g.scores = arr(g.scores).length ? arr(g.scores).map(x => x || 0) : [0, 0];
+  g.tricksWon = arr(g.tricksWon).length ? arr(g.tricksWon).map(x => x || 0) : [0, 0];
+  while (g.scores.length < 2) g.scores.push(0);
+  while (g.tricksWon.length < 2) g.tricksWon.push(0);
+  if (g.hakemReveal) g.hakemReveal = arr(g.hakemReveal);
+  return g;
+};
 const api = { HokmGame, SUITS, beats, trickWinnerIndex, makeDeck, cardId };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HokmEngine = api;
 

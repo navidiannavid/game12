@@ -7,7 +7,7 @@ const { Backend, makeFirebase } = require('./fakefb');
 
 const SPEED = 25; // تایمرها سریع‌تر
 const DOCS = path.join(__dirname, '..', 'docs', 'js');
-const files = ['engine.js', 'bot.js', 'runner.js', 'platform.js'].map(f => [f, fs.readFileSync(path.join(DOCS, f), 'utf8')]);
+const files = ['engine.js', 'bot.js', 'runner.js', 'poker-engine.js', 'poker-bot.js', 'poker-runner.js', 'platform.js'].map(f => [f, fs.readFileSync(path.join(DOCS, f), 'utf8')]);
 const be = new Backend();
 
 function browser(name, search = '') {

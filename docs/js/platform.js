@@ -3,6 +3,7 @@
 (function () {
 'use strict';
 const { Runner, legalFor, TURN_SECONDS } = window.HokmRunner;
+const { PokerRunner, TURN_SECONDS: POKER_TURN } = window.PokerRunnerLib || {};
 const BOT_NAMES = ['آرش', 'سارا', 'کاوه', 'مینا', 'بهرام', 'نگار', 'رستم', 'پریا', 'داریوش', 'لیلا', 'سهراب', 'شیرین'];
 const AVATARS = ['🦁', '🐯', '🦊', '🐼', '🐨', '🐸', '🦉', '🐺', '🦄', '🐙', '🐬', '🦅'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -20,7 +21,46 @@ function botSeat(taken) {
   const free = BOT_NAMES.filter(n => !used.has(n));
   return { kind: 'bot', name: free[rnd(free.length)] || 'ربات', avatar: '🤖' };
 }
-const seatsArr = obj => [0, 1, 2, 3].map(i => (obj && obj[i]) || null);
+const range = n => Array.from({ length: n }, (_, i) => i);
+const seatsArr = (obj, n = 4) => range(n).map(i => (obj && obj[i]) || null);
+
+// ---------- بازی‌ها ----------
+// هر بازی: تعداد جایگاه، پر کردن با ربات، سازنده‌ی Runner، نمای بازی برای هر بازیکن، نتیجه
+const GAMES = {
+  hokm: {
+    seats: 4, fillBots: true, minPlayers: 1, turnSeconds: TURN_SECONDS,
+    runner: o => new Runner(o),
+    state: (pub, hand, you) => {
+      const g = Object.assign({ trick: [], scores: [0, 0], tricksWon: [0, 0], counts: [0, 0, 0, 0] }, pub);
+      g.trick = g.trick || []; g.hand = you >= 0 ? (hand || []) : [];
+      g.legal = legalFor(g, g.hand, you);
+      return g;
+    },
+    info: (pub, seats, you) => {
+      const team = you % 2, partner = seats[(you + 2) % 4];
+      return { won: pub.matchWinner === team, us: pub.scores[team], them: pub.scores[1 - team], target: pub.target, kots: 0, partner: partner ? partner.name : '' };
+    },
+  },
+  poker: {
+    seats: 6, fillBots: false, minPlayers: 2, turnSeconds: POKER_TURN || 25,
+    runner: o => new PokerRunner(o),
+    state: (pub, hand, you) => {
+      const g = Object.assign({ board: [], seats: [] }, pub);
+      g.board = g.board || [];
+      g.seats = range(6).map(i => Object.assign({ stack: 0, bet: 0, cards: 0 }, (pub.seats || [])[i] || { empty: true, out: true }));
+      g.hole = you >= 0 ? (hand || []) : [];
+      g.legal = pub.phase === 'betting' && pub.toAct === you && you >= 0 ? pub.actLegal : null;
+      g.ranking = g.ranking || [];
+      return g;
+    },
+    info: (pub, seats, you) => {
+      const players = seats.filter(Boolean).length;
+      const place = pub.matchWinner === you ? 1 : players - (pub.ranking || []).indexOf(you);
+      return { won: pub.matchWinner === you, place, players, us: place, them: players, kots: 0 };
+    },
+  },
+};
+const gameOf = name => GAMES[name] || GAMES.hokm;
 
 // ---------- Firebase ----------
 let fb = null, auth = null, db = null, serverOffset = 0;
@@ -39,9 +79,9 @@ const serverNow = () => Date.now() + serverOffset;
 const me = { uid: null, name: '', avatar: AVATARS[rnd(AVATARS.length)], email: '', guest: true, stats: null };
 
 function guestProfile() {
-  try { const p = JSON.parse(localStorage.getItem('dh_guest') || '{}'); if (p.name) me.name = p.name; if (p.avatar) me.avatar = p.avatar; } catch (e) {}
+  try { const p = JSON.parse(localStorage.getItem('dh_guest') || '{}'); if (p.name) me.name = p.name; if (p.avatar) me.avatar = p.avatar; if (p.photo) me.photo = p.photo; } catch (e) {}
 }
-function saveGuest() { try { localStorage.setItem('dh_guest', JSON.stringify({ name: me.name, avatar: me.avatar })); } catch (e) {} }
+function saveGuest() { try { localStorage.setItem('dh_guest', JSON.stringify({ name: me.name, avatar: me.avatar, photo: me.photo || null })); } catch (e) {} }
 
 async function loadUser(user) {
   me.uid = user.uid; me.email = user.email || ''; me.guest = false;
@@ -54,10 +94,13 @@ async function loadUser(user) {
     await ref.update(u);
   }
   me.name = u.name; me.avatar = u.avatar || me.avatar; me.stats = u.stats || null;
+  me.photo = u.photo || null;
+  // عکس حساب Google به‌عنوان عکس پیش‌فرض
+  if (!me.photo && user.photoURL && /^https:\/\//.test(user.photoURL)) { me.photo = user.photoURL; ref.child('photo').set(me.photo).catch(() => {}); }
   ref.child('stats').on('value', s => { me.stats = s.val(); emit('profile', profileView()); });
   return u;
 }
-const profileView = () => ({ uid: me.uid, name: me.name, avatar: me.avatar, email: me.email, guest: me.guest, stats: me.stats, online: hasFirebase(), code: me.code || null, admin: !!(typeof social !== 'undefined' && social.admin), canClaimAdmin: !!(typeof social !== 'undefined' && !me.guest && !social.adminsExist) });
+const profileView = () => ({ uid: me.uid, name: me.name, avatar: me.avatar, photo: me.photo || null, email: me.email, guest: me.guest, stats: me.stats, online: hasFirebase(), code: me.code || null, admin: !!(typeof social !== 'undefined' && social.admin), canClaimAdmin: !!(typeof social !== 'undefined' && !me.guest && !social.adminsExist) });
 
 // ثبت نتیجه‌ی مسابقه در پروفایل (هر مسابقه فقط یک بار)
 async function recordMatch(matchId, info) {
@@ -80,35 +123,33 @@ let room = null; // SoloRoom | OnlineRoom
 
 function baseView(r, extra) {
   return Object.assign({
-    code: r.code, game: 'hokm', status: r.status, isPublic: !!r.isPublic, target: r.target,
-    isHost: r.isHost(), you: r.you(), spectators: 0, now: serverNow(), turnSeconds: TURN_SECONDS,
+    code: r.code, game: r.game || 'hokm', status: r.status, isPublic: !!r.isPublic, target: r.target,
+    isHost: r.isHost(), you: r.you(), spectators: 0, now: serverNow(), turnSeconds: gameOf(r.game).turnSeconds,
   }, extra);
 }
-function gameState(pub, hand, you) {
+function gameState(pub, hand, you, game) {
   if (!pub) return null;
-  const g = Object.assign({ trick: [], scores: [0, 0], tricksWon: [0, 0], counts: [0, 0, 0, 0] }, pub);
-  g.trick = g.trick || []; g.hand = you >= 0 ? (hand || []) : [];
-  g.legal = legalFor(g, g.hand, you);
-  return g;
+  return gameOf(game).state(pub, hand, you);
 }
-// نتیجه‌ی مسابقه از دید یک بازیکن
-function matchInfo(pub, seats, you) {
-  const team = you % 2;
-  const partner = seats[(you + 2) % 4];
-  return {
-    won: pub.matchWinner === team, us: pub.scores[team], them: pub.scores[1 - team], target: pub.target,
-    kots: 0, partner: partner ? partner.name : '', mode: '',
-  };
+function matchInfo(pub, seats, you, game) { return Object.assign(gameOf(game).info(pub, seats, you), { game: game || 'hokm', mode: '' }); }
+// شمارش کُت‌ها فقط در حکم
+function trackKots(r, p, you) {
+  if (r.game !== 'hokm' || !p.lastHand) return;
+  if (p.handNo !== r.lastHandNo && p.phase !== 'play') {
+    r.lastHandNo = p.handNo;
+    if (p.lastHand.winTeam === you % 2 && p.lastHand.kind !== 'normal') r.kots++;
+  }
 }
 
 // ===================== بازی تکی =====================
 class SoloRoom {
-  constructor(target) {
-    this.code = 'SOLO'; this.target = target; this.isPublic = false; this.status = 'playing';
+  constructor(target, game) {
+    this.code = 'SOLO'; this.target = target; this.isPublic = false; this.status = 'playing'; this.game = GAMES[game] ? game : 'hokm';
     this.matchId = 'solo-' + newId();
-    const taken = [{ kind: 'human', uid: me.uid || 'me', name: me.name || 'شما', avatar: me.avatar, connected: true }];
-    for (let i = 1; i < 4; i++) taken.push(botSeat(taken));
-    this.runner = new Runner({ seats: taken, target, now: serverNow, onChange: () => this.changed() });
+    const G = gameOf(this.game);
+    const taken = [{ kind: 'human', uid: me.uid || 'me', name: me.name || 'شما', avatar: me.avatar, photo: me.photo || null, connected: true }];
+    for (let i = 1; i < G.seats; i++) taken.push(botSeat(taken));
+    this.runner = G.runner({ seats: taken, target, now: serverNow, onChange: () => this.changed() });
     this.kots = 0; this.lastHandNo = 0;
   }
   isHost() { return true; }
@@ -116,22 +157,19 @@ class SoloRoom {
   start() { this.status = 'playing'; this.matchId = 'solo-' + newId(); this.kots = 0; this.runner.stopped = false; this.runner.start(); }
   changed() {
     const pub = this.runner.publicView();
-    if (pub.lastHand && pub.handNo !== this.lastHandNo && pub.phase !== 'play') {
-      this.lastHandNo = pub.handNo;
-      if (pub.lastHand.winTeam === 0 && pub.lastHand.kind !== 'normal') this.kots++;
-    }
+    trackKots(this, pub, 0);
     if (pub.phase === 'match_over') {
       this.status = 'finished';
-      const info = matchInfo(pub, this.runner.seats, 0); info.mode = 'solo'; info.kots = this.kots;
+      const info = matchInfo(pub, this.runner.seats, 0, this.game); info.mode = 'solo'; info.kots = this.kots;
       recordMatch(this.matchId, info).catch(console.error);
     }
     emit('state', this.view());
   }
   view() {
     return baseView(this, {
-      seats: this.runner.seats.map((s, i) => ({ kind: s.kind, name: s.name, avatar: s.avatar, connected: true, isHost: i === 0, autoplay: !!s.autoplay, seat: i })),
+      seats: this.runner.seats.map((s, i) => s && ({ kind: s.kind, name: s.name, avatar: s.avatar, photo: s.photo || null, connected: true, isHost: i === 0, autoplay: !!s.autoplay, seat: i })),
       deadline: this.runner.deadline,
-      game_state: gameState(this.runner.publicView(), this.runner.handOf(0), 0),
+      game_state: gameState(this.runner.publicView(), this.runner.handOf(0), 0, this.game),
     });
   }
   async act(type, data) { this.runner.act(0, type, data); }
@@ -142,13 +180,15 @@ class SoloRoom {
 class OnlineRoom {
   constructor(code) {
     this.code = code; this.ref = db.ref('rooms/' + code);
-    this.meta = null; this.seats = [null, null, null, null]; this.presence = {}; this.pub = null; this.hand = [];
+    this.meta = null; this.seats = seatsArr(null, 6); this.presence = {}; this.pub = null; this.hand = [];
     this.runner = null; this.offs = []; this.hostWatch = null; this.recorded = new Set();
     this.kots = 0; this.lastHandNo = 0; this.chatReady = false;
   }
   get status() { return this.meta ? this.meta.status : 'waiting'; }
   get target() { return this.meta ? this.meta.target : 7; }
   get isPublic() { return this.meta ? !!this.meta.isPublic : false; }
+  get game() { return this.meta && GAMES[this.meta.game] ? this.meta.game : 'hokm'; }
+  get nSeats() { return gameOf(this.game).seats; }
   isHost() { return !!(this.meta && this.meta.host === me.uid); }
   you() { return this.seats.findIndex(s => s && s.kind === 'human' && s.uid === me.uid); }
 
@@ -175,7 +215,7 @@ class OnlineRoom {
       if (!m && this.meta && room === this) { room = null; this.close(); db.ref('users/' + me.uid + '/room').remove(); emit('room_closed', this.code); return; }
       this.meta = m; this.hostCheck(); this.render();
     });
-    this.listen('seats', s => { this.seats = seatsArr(s.val()); this.syncRunnerSeats(); this.render(); });
+    this.listen('seats', s => { this.seats = seatsArr(s.val(), this.nSeats); this.syncRunnerSeats(); this.render(); });
     this.listen('presence', s => { this.presence = s.val() || {}; this.syncPresence(); this.render(); });
     this.listen('pub', s => { this.pub = s.val(); this.afterPub(); this.render(); });
     this.listen('hands/' + me.uid, s => { this.hand = s.val() || []; this.render(); });
@@ -198,13 +238,13 @@ class OnlineRoom {
     const you = this.you();
     return baseView(this, {
       seats: this.seats.map((s, i) => s && {
-        kind: s.kind, name: s.name, avatar: s.avatar, seat: i,
+        kind: s.kind, name: s.name, avatar: s.avatar, photo: s.photo || null, seat: i,
         connected: s.kind === 'bot' ? true : this.presence[s.uid] === true,
         isHost: s.kind === 'human' && this.meta && s.uid === this.meta.host, autoplay: !!s.autoplay,
       }),
       spectators: Object.keys(this.presence).filter(u => this.presence[u] && !this.seats.some(s => s && s.uid === u)).length,
       deadline: this.pub ? this.pub.deadline : null,
-      game_state: this.status === 'waiting' ? null : gameState(this.pub, this.hand, you),
+      game_state: this.status === 'waiting' ? null : gameState(this.pub, this.hand, you, this.game),
     });
   }
 
@@ -213,7 +253,7 @@ class OnlineRoom {
     const i = this.you();
     const r = await this.ref.child('seats/' + seat).transaction(cur => {
       if (cur && !(this.status !== 'waiting' && cur.vacated)) return; // پر است
-      return { kind: 'human', uid: me.uid, name: me.name, avatar: me.avatar };
+      return { kind: 'human', uid: me.uid, name: me.name, avatar: me.avatar, photo: me.photo || null };
     });
     if (!r.committed) throw err('seat_taken');
     this.seats[seat] = r.snapshot.val();
@@ -221,12 +261,13 @@ class OnlineRoom {
   }
   async autoSeat() {
     if (this.you() >= 0) return;
-    const order = this.status === 'waiting' ? [0, 1, 2, 3].filter(i => !this.seats[i]) : [0, 1, 2, 3].filter(i => this.seats[i] && this.seats[i].vacated);
+    const all = range(this.nSeats);
+    const order = this.status === 'waiting' ? all.filter(i => !this.seats[i]) : all.filter(i => this.seats[i] && this.seats[i].vacated);
     for (const i of order) { try { await this.takeSeat(i); return; } catch (e) { /* بعدی */ } }
   }
   async act(type, data) {
     if (this.you() < 0) throw err('no_seat');
-    if (type === 'play') { const g = gameState(this.pub, this.hand, this.you()); if (!g.legal.includes(data.card)) throw err('illegal_card'); }
+    if (type === 'play') { const g = gameState(this.pub, this.hand, this.you(), this.game); if (!g.legal.includes(data.card)) throw err('illegal_card'); }
     await this.ref.child('actions').push({ uid: me.uid, type, data: data || {}, t: firebase.database.ServerValue.TIMESTAMP });
   }
   async leave() {
@@ -254,14 +295,11 @@ class OnlineRoom {
   afterPub() {
     const p = this.pub; if (!p) return;
     const you = this.you(); if (you < 0) return;
-    if (p.lastHand && p.handNo !== this.lastHandNo && p.phase !== 'play') {
-      this.lastHandNo = p.handNo;
-      if (p.lastHand.winTeam === you % 2 && p.lastHand.kind !== 'normal') this.kots++;
-    }
+    trackKots(this, p, you);
     const mid = this.meta && this.meta.matchId;
     if (p.phase === 'match_over' && mid && !this.recorded.has(mid)) {
       this.recorded.add(mid);
-      const info = matchInfo(p, this.seats, you); info.mode = 'online'; info.kots = this.kots; info.room = this.code;
+      const info = matchInfo(p, this.seats, you, this.game); info.mode = 'online'; info.kots = this.kots; info.room = this.code;
       recordMatch(mid, info).catch(console.error);
       this.kots = 0;
     }
@@ -316,8 +354,9 @@ class OnlineRoom {
     this.updateLobby();
   }
   makeRunner() {
-    const seats = this.seats.map(s => s ? Object.assign({}, s, { connected: s.kind === 'bot' || this.presence[s.uid] === true }) : botSeat(this.seats));
-    this.runner = new Runner({ seats, target: this.target, now: serverNow, onChange: () => this.publish() });
+    const G = gameOf(this.game);
+    const seats = this.seats.map(s => s ? Object.assign({}, s, { connected: s.kind === 'bot' || this.presence[s.uid] === true }) : (G.fillBots ? botSeat(this.seats) : null));
+    this.runner = G.runner({ seats, target: this.target, now: serverNow, onChange: () => this.publish() });
   }
   syncRunnerSeats() {
     if (!this.runner) return;
@@ -334,7 +373,7 @@ class OnlineRoom {
   syncPresence() {
     this.watchHost();
     if (!this.runner) return;
-    this.runner.seats.forEach((s, i) => { if (s.kind === 'human') this.runner.setConnected(i, this.presence[s.uid] === true); });
+    this.runner.seats.forEach((s, i) => { if (s && s.kind === 'human') this.runner.setConnected(i, this.presence[s.uid] === true); });
   }
   startActions() {
     this.stopActions();
@@ -354,9 +393,10 @@ class OnlineRoom {
     if (!this.runner || !this.isHost()) return;
     const r = this.runner;
     const pub = r.publicView();
-    pub.target = r.target;
-    const up = { pub, secret: { engine: JSON.parse(JSON.stringify(r.engine.toJSON())), deadline: r.deadline, seatState: r.seats.map(s => ({ autoplay: !!s.autoplay, missed: s.missed || 0 })) } };
+    if (r.target) pub.target = r.target;
+    const up = { pub, secret: { engine: JSON.parse(JSON.stringify(r.engine.toJSON())), deadline: r.deadline, seatState: r.seats.map(s => (s ? { autoplay: !!s.autoplay, missed: s.missed || 0 } : null)) } };
     r.seats.forEach((s, i) => {
+      if (!s) return;
       if (s.kind === 'human' && s.uid) up['hands/' + s.uid] = r.handOf(i);
       // نشان «بازی خودکار» در جایگاه‌ها
       if (this.seats[i] && !!this.seats[i].autoplay !== !!s.autoplay) up['seats/' + i + '/autoplay'] = !!s.autoplay;
@@ -371,7 +411,7 @@ class OnlineRoom {
     if (!this.isHost()) return;
     const l = db.ref('lobby/' + this.code);
     if (this.isPublic && this.status === 'waiting' && this.seats.some(s => !s)) {
-      l.set({ names: this.seats.filter(s => s && s.kind === 'human').map(s => s.name), free: this.seats.filter(s => !s).length, t: firebase.database.ServerValue.TIMESTAMP });
+      l.set({ game: this.game, names: this.seats.filter(s => s && s.kind === 'human').map(s => s.name), free: this.seats.filter(s => !s).length, t: firebase.database.ServerValue.TIMESTAMP });
       l.onDisconnect().remove();
     } else l.remove();
   }
@@ -382,8 +422,13 @@ class OnlineRoom {
     if (this.status === 'playing') throw err('already');
     const seats = this.seats.slice();
     const up = {};
-    for (let i = 0; i < 4; i++) if (!seats[i] || seats[i].vacated) { seats[i] = botSeat(seats); up['seats/' + i] = seats[i]; }
-    for (let i = 0; i < 4; i++) if (seats[i].kind === 'human') up['seats/' + i + '/autoplay'] = false;
+    const G = gameOf(this.game);
+    for (let i = 0; i < G.seats; i++) {
+      if (seats[i] && seats[i].vacated) { seats[i] = botSeat(seats); up['seats/' + i] = seats[i]; }
+      else if (!seats[i] && G.fillBots) { seats[i] = botSeat(seats); up['seats/' + i] = seats[i]; }
+    }
+    if (seats.filter(Boolean).length < G.minPlayers) throw err('need_players');
+    for (let i = 0; i < G.seats; i++) if (seats[i] && seats[i].kind === 'human') up['seats/' + i + '/autoplay'] = false;
     Object.assign(up, { 'meta/status': 'playing', 'meta/matchId': newId(), secret: null, pub: null, actions: null, errors: null });
     if (this.runner) { this.runner.stop(); this.runner = null; }
     this.kots = 0; this.lastHandNo = 0;
@@ -398,7 +443,7 @@ async function createRoomCode(opts) {
   for (let k = 0; k < 8; k++) {
     const code = Array.from({ length: 5 }, () => CODE_CHARS[rnd(CODE_CHARS.length)]).join('');
     const r = await db.ref('rooms/' + code + '/meta').transaction(cur => cur ? undefined : {
-      host: me.uid, status: 'waiting', target: opts.target, isPublic: !!opts.isPublic, createdAt: firebase.database.ServerValue.TIMESTAMP,
+      host: me.uid, game: GAMES[opts.game] ? opts.game : 'hokm', status: 'waiting', target: opts.target, isPublic: !!opts.isPublic, createdAt: firebase.database.ServerValue.TIMESTAMP,
     });
     if (r.committed) return code;
   }
@@ -409,10 +454,11 @@ async function openRoom(code) {
   const meta = (await db.ref('rooms/' + code + '/meta').once('value')).val();
   if (!meta) throw err('room_not_found');
   const r = new OnlineRoom(code);
+  r.meta = meta;
   room = r;
   await r.enter();
   // صبر برای رسیدن جایگاه‌ها
-  await r.ref.child('seats').once('value').then(s => { r.seats = seatsArr(s.val()); });
+  await r.ref.child('seats').once('value').then(s => { r.seats = seatsArr(s.val(), r.nSeats); });
   await r.autoSeat();
   r.render();
   return r;
@@ -421,49 +467,61 @@ const needOnline = () => { if (!db) throw err('offline'); if (me.guest) throw er
 
 // ---------- فرمان‌ها ----------
 const handlers = {
-  async profile({ name, avatar }) {
+  async profile({ name, avatar, photo }) {
     if (name !== undefined) me.name = clean(name) || me.name;
-    if (AVATARS.includes(avatar)) me.avatar = avatar;
+    if (AVATARS.includes(avatar)) { me.avatar = avatar; }
+    if (photo !== undefined) {
+      if (photo === null) me.photo = null;
+      else if (typeof photo === 'string' && /^(data:image\/(jpeg|png|webp);base64,|https:\/\/)/.test(photo) && photo.length < 40000) me.photo = photo;
+      else throw err('bad_photo');
+    }
     if (me.guest) saveGuest();
     else {
-      await db.ref('users/' + me.uid).update({ name: me.name, avatar: me.avatar });
-      // اسم تازه در لیست دوستان دیگران هم عوض شود
+      await db.ref('users/' + me.uid).update({ name: me.name, avatar: me.avatar, photo: me.photo || null });
+      // اسم و عکس تازه در لیست دوستان دیگران هم عوض شود
       const up = {};
-      Object.keys(social.friends || {}).forEach(fid => { up['friends/' + fid + '/' + me.uid + '/name'] = me.name; up['friends/' + fid + '/' + me.uid + '/avatar'] = me.avatar; });
+      Object.keys(social.friends || {}).forEach(fid => {
+        const b = 'friends/' + fid + '/' + me.uid + '/';
+        up[b + 'name'] = me.name; up[b + 'avatar'] = me.avatar; up[b + 'photo'] = me.photo || null;
+      });
       if (Object.keys(up).length) db.ref().update(up).catch(e => console.warn(e.message));
     }
     if (room instanceof OnlineRoom) {
       const i = room.you();
-      if (i >= 0) await room.ref.child('seats/' + i).update({ name: me.name, avatar: me.avatar });
+      if (i >= 0) await room.ref.child('seats/' + i).update({ name: me.name, avatar: me.avatar, photo: me.photo || null });
     }
+    if (room instanceof SoloRoom) { const s0 = room.runner.seats[0]; Object.assign(s0, { name: me.name, avatar: me.avatar, photo: me.photo || null }); room.changed(); }
     emit('profile', profileView());
     return profileView();
   },
-  async create_room({ solo, isPublic, target }) {
+  async create_room({ solo, isPublic, target, game }) {
     target = [3, 5, 7, 10].includes(+target) ? +target : 7;
+    game = GAMES[game] ? game : 'hokm';
     if (solo) {
       if (room) { await room.leave(); }
-      room = new SoloRoom(target); room.start();
+      room = new SoloRoom(target, game); room.start();
       return { code: 'SOLO' };
     }
     needOnline();
-    const code = await createRoomCode({ target, isPublic });
+    const code = await createRoomCode({ target, isPublic, game });
     await openRoom(code);
     return { code };
   },
   async join_room({ code }) { needOnline(); code = clean(code, 8).toUpperCase(); await openRoom(code); return { code }; },
-  async quick_match() {
+  async quick_match({ game }) {
     needOnline();
+    game = GAMES[game] ? game : 'hokm';
     const list = (await db.ref('lobby').orderByChild('t').limitToLast(20).once('value')).val() || {};
     for (const code of Object.keys(list).reverse()) {
+      if ((list[code].game || 'hokm') !== game) continue;
       try { const r = await openRoom(code); if (r.you() >= 0) return { code }; } catch (e) { /* بعدی */ }
     }
-    return handlers.create_room({ isPublic: true, target: 7 });
+    return handlers.create_room({ isPublic: true, target: 7, game });
   },
   async public_rooms() {
     if (!db || me.guest) return { rooms: [] };
     const list = (await db.ref('lobby').orderByChild('t').limitToLast(20).once('value')).val() || {};
-    return { rooms: Object.keys(list).map(code => ({ code, players: list[code].names || [], free: list[code].free || 0 })) };
+    return { rooms: Object.keys(list).map(code => ({ code, game: list[code].game || 'hokm', players: list[code].names || [], free: list[code].free || 0 })) };
   },
   async leave_room() { if (room) { const r = room; room = null; await r.leave(); } return {}; },
   async take_seat({ seat }) { if (!(room instanceof OnlineRoom) || room.status !== 'waiting') throw err('bad_state'); await room.takeSeat(+seat); return {}; },
@@ -498,6 +556,7 @@ const handlers = {
     setTimeout(() => room && room.updateLobby && room.updateLobby(), 300);
     return {};
   },
+  async poker({ move, amount }) { if (!room) throw err('no_room'); await room.act('poker', { move, amount }); return {}; },
   async choose_trump({ suit }) { if (!room) throw err('no_room'); await room.act('choose_trump', { suit }); return {}; },
   async play({ card }) { if (!room) throw err('no_room'); await room.act('play', { card }); return {}; },
   async autoplay({ value }) { if (!room) throw err('no_room'); await room.act('autoplay', { value: !!value }); return {}; },
@@ -537,7 +596,7 @@ const handlers = {
   async leaderboard() {
     if (!db || me.guest) return { list: [] };
     const v = (await db.ref('users').orderByChild('stats/points').limitToLast(20).once('value')).val() || {};
-    const list = Object.keys(v).map(uid => ({ uid, name: v[uid].name, avatar: v[uid].avatar, stats: v[uid].stats || {} }))
+    const list = Object.keys(v).map(uid => ({ uid, name: v[uid].name, avatar: v[uid].avatar, photo: v[uid].photo || null, stats: v[uid].stats || {} }))
       .sort((a, b) => (b.stats.points || 0) - (a.stats.points || 0));
     return { list };
   },
@@ -554,7 +613,7 @@ function socialOff() { social.offs.forEach(f => f()); social.offs = []; social.f
 function sOn(ref, ev, fn) { ref.on(ev, fn, e => console.warn('social', e.message)); social.offs.push(() => ref.off(ev, fn)); }
 const friendsView = () => Object.keys(social.friends).map(uid => {
   const f = social.friends[uid] || {}, st = social.status[uid] || {};
-  return { uid, name: f.name, avatar: f.avatar, online: !!st.online, room: st.room || null, lastSeen: st.t || 0 };
+  return { uid, name: f.name, avatar: f.avatar, photo: f.photo || null, online: !!st.online, room: st.room || null, lastSeen: st.t || 0 };
 }).sort((a, b) => (b.online - a.online) || String(a.name).localeCompare(String(b.name)));
 
 async function ensureCode() {
@@ -622,8 +681,8 @@ Object.assign(handlers, {
     const u = (await db.ref('users/' + uid).once('value')).val() || {};
     const now = firebase.database.ServerValue.TIMESTAMP;
     await db.ref().update({
-      ['friends/' + me.uid + '/' + uid]: { name: u.name || '?', avatar: u.avatar || '🙂', t: now },
-      ['friends/' + uid + '/' + me.uid]: { name: me.name, avatar: me.avatar, t: now },
+      ['friends/' + me.uid + '/' + uid]: { name: u.name || '?', avatar: u.avatar || '🙂', photo: u.photo || null, t: now },
+      ['friends/' + uid + '/' + me.uid]: { name: me.name, avatar: me.avatar, photo: me.photo || null, t: now },
     });
     return { name: u.name };
   },
@@ -635,7 +694,7 @@ Object.assign(handlers, {
   async invite({ uid }) {
     needOnline();
     if (!(room instanceof OnlineRoom)) throw err('no_room');
-    await db.ref('invites/' + uid + '/' + me.uid).set({ name: me.name, avatar: me.avatar, room: room.code, t: firebase.database.ServerValue.TIMESTAMP });
+    await db.ref('invites/' + uid + '/' + me.uid).set({ name: me.name, avatar: me.avatar, photo: me.photo || null, room: room.code, game: room.game, t: firebase.database.ServerValue.TIMESTAMP });
     return {};
   },
   async answer_invite({ from, room: code, accept }) {
@@ -657,10 +716,10 @@ Object.assign(handlers, {
     const [users, status, banned, rooms] = await Promise.all(['users', 'status', 'banned', 'rooms'].map(p => db.ref(p).once('value').then(s => s.val() || {})));
     const list = Object.keys(users).map(uid => {
       const u = users[uid] || {}, st = status[uid] || {};
-      return { uid, name: u.name, avatar: u.avatar, code: u.code, createdAt: u.createdAt || 0, stats: u.stats || {}, online: !!st.online, lastSeen: st.t || 0, banned: !!banned[uid], admin: uid === me.uid };
+      return { uid, name: u.name, avatar: u.avatar, photo: u.photo || null, code: u.code, createdAt: u.createdAt || 0, stats: u.stats || {}, online: !!st.online, lastSeen: st.t || 0, banned: !!banned[uid], admin: uid === me.uid };
     }).sort((a, b) => (b.online - a.online) || (b.lastSeen - a.lastSeen));
     const roomList = Object.keys(rooms).map(code => {
-      const r = rooms[code] || {}, m = r.meta || {}, seats = seatsArr(r.seats), pres = r.presence || {};
+      const r = rooms[code] || {}, m = r.meta || {}, seats = seatsArr(r.seats, 6), pres = r.presence || {};
       return { code, status: m.status || '?', createdAt: m.createdAt || 0, players: seats.filter(x => x && x.kind === 'human').map(x => x.name), online: Object.values(pres).filter(Boolean).length };
     }).sort((a, b) => (b.online - a.online) || (b.createdAt - a.createdAt));
     return {
