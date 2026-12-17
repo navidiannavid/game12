@@ -51,6 +51,19 @@ const I18N = {
     bar_your_turn: 'نوبت توست — یک کارت بزن', bar_your_lead: 'نوبت توست — هر کارتی می‌توانی بزنی', bar_follow: 'نوبت توست — باید {suit} بزنی',
     bar_waiting: 'نوبت {name}…', bar_choose: 'نوبت توست — خال حکم را انتخاب کن', bar_hakem: '{name} دارد حکم را انتخاب می‌کند…',
     bar_trick: '{name} این دست را برد', bar_next_hand: 'دست بعدی چند لحظه دیگر شروع می‌شود…', bar_hakem_pick: 'دارد حاکم تعیین می‌شود…',
+
+    friends: 'دوستان', my_code: 'کد دوستی من', my_code_hint: 'این کد را به دوستانت بده تا تو را اضافه کنند.', add_friend: 'افزودن', friend_code: 'کد دوستی دوستت',
+    no_friends: 'هنوز دوستی اضافه نکرده‌ای. کد دوستت را بالا بنویس.', online_now: 'آنلاین', offline_since: 'آفلاین', in_game: 'در بازی',
+    invite: 'دعوت', invited: 'دعوت فرستاده شد ✓', invite_friends: 'دعوت دوستان', friend_added: '{name} به دوستانت اضافه شد',
+    friend_not_found: 'کسی با این کد پیدا نشد.', friend_self: 'این کد خودت است!', invite_title: '{name} تو را به بازی دعوت کرد',
+    join_game: 'ورود به بازی', later: 'بعداً', share_code: 'فرستادن کد', share_code_text: 'من را در «دورهمی» اضافه کن! کد دوستی من: {code}',
+    banned: 'حساب شما مسدود شده است.', banned_reason: 'دلیل: {r}', not_admin: 'فقط مدیر می‌تواند این کار را بکند.',
+    admin: 'مدیریت', claim_admin: 'من مدیر این بازی هستم', claim_done: 'شما مدیر شدید ✓', a_users: 'کاربران', a_rooms: 'اتاق‌ها',
+    a_total: 'کاربر', a_online: 'آنلاین', a_games: 'بازی', a_active_rooms: 'اتاق فعال', a_ban: 'مسدود', a_unban: 'رفع مسدودی',
+    a_reset: 'صفر کردن امتیاز', a_rename: 'تغییر اسم', a_close: 'بستن اتاق', a_search: 'جستجوی اسم یا کد…', a_banned_tag: 'مسدود',
+    a_confirm_ban: '{name} مسدود شود؟', a_confirm_reset: 'امتیاز و تاریخچه‌ی {name} صفر شود؟', a_confirm_close: 'اتاق {code} بسته شود؟ بازیکنانش بیرون می‌روند.',
+    a_new_name: 'اسم جدید', a_reason: 'دلیل (اختیاری)', confirm: 'تأیید', cancel: 'انصراف', done_ok: 'انجام شد ✓', a_no_rooms: 'اتاقی نیست.',
+    a_joined: 'عضویت', a_last: 'آخرین بازدید', room_closed: 'این اتاق بسته شد.',
     must_follow: 'باید از خال {suit} بازی کنی', wait_turn: 'صبر کن، نوبت {name} است', turn_label: 'نوبت', tap_close: 'برای بستن بزن',
   },
   en: {
@@ -100,6 +113,19 @@ const I18N = {
     bar_your_turn: 'Your turn — play a card', bar_your_lead: 'Your turn — you can play any card', bar_follow: 'Your turn — you must play {suit}',
     bar_waiting: "{name}'s turn…", bar_choose: 'Your turn — choose the trump suit', bar_hakem: '{name} is choosing trump…',
     bar_trick: '{name} took this trick', bar_next_hand: 'Next hand starts in a moment…', bar_hakem_pick: 'Choosing the Hakem…',
+
+    friends: 'Friends', my_code: 'My friend code', my_code_hint: 'Give this code to friends so they can add you.', add_friend: 'Add', friend_code: "Friend's code",
+    no_friends: "No friends yet. Enter a friend's code above.", online_now: 'Online', offline_since: 'Offline', in_game: 'In a game',
+    invite: 'Invite', invited: 'Invite sent ✓', invite_friends: 'Invite friends', friend_added: '{name} added to your friends',
+    friend_not_found: 'No one has this code.', friend_self: "That's your own code!", invite_title: '{name} invited you to play',
+    join_game: 'Join game', later: 'Later', share_code: 'Share code', share_code_text: 'Add me on Dorehami! My friend code: {code}',
+    banned: 'Your account is blocked.', banned_reason: 'Reason: {r}', not_admin: 'Only the admin can do that.',
+    admin: 'Admin', claim_admin: 'I am the admin of this game', claim_done: 'You are now the admin ✓', a_users: 'Users', a_rooms: 'Rooms',
+    a_total: 'users', a_online: 'online', a_games: 'games', a_active_rooms: 'active rooms', a_ban: 'Block', a_unban: 'Unblock',
+    a_reset: 'Reset score', a_rename: 'Rename', a_close: 'Close room', a_search: 'Search name or code…', a_banned_tag: 'Blocked',
+    a_confirm_ban: 'Block {name}?', a_confirm_reset: "Reset {name}'s score and history?", a_confirm_close: 'Close room {code}? Its players will be removed.',
+    a_new_name: 'New name', a_reason: 'Reason (optional)', confirm: 'Confirm', cancel: 'Cancel', done_ok: 'Done ✓', a_no_rooms: 'No rooms.',
+    a_joined: 'Joined', a_last: 'Last seen', room_closed: 'This room was closed.',
     must_follow: 'You must play {suit}', wait_turn: "Wait, it's {name}'s turn", turn_label: 'Turn', tap_close: 'Tap to close',
   },
 };
@@ -179,6 +205,7 @@ P.on('state', st => {
   render();
 });
 P.on('chat_history', list => { S.chat = list.slice(); renderChat(); });
+P.on('room_closed', () => { S.st = null; S.chat = []; closeOverlay(); showScreen('home'); loadPublic(); toast(t('room_closed')); });
 P.on('notice', code => { if (code && code !== 'not_choose_phase') toast(errText(code)); if (S.st) renderHand(S.st.game_state || {}); });
 P.on('chat', m => {
   S.chat.push(m); if (S.chat.length > 80) S.chat.shift();
@@ -230,8 +257,12 @@ function renderAccount() {
   const st = me.stats || {};
   $('accountRow').innerHTML = me.guest
     ? `<span class="muted">${t('guest_note')}</span><button class="btn small" id="loginBtn">${t('login_btn')}</button>`
-    : `<button class="stat-chip" id="profileBtn"><b>${num(st.points || 0)}</b> ${t('stats_points')} · ${num(st.won || 0)} ${t('stats_won')}</button><button class="btn small" id="boardBtn">🏆 ${t('leaderboard')}</button>`;
+    : `<button class="stat-chip" id="profileBtn"><b>${num(st.points || 0)}</b> ${t('stats_points')} · ${num(st.won || 0)} ${t('stats_won')}</button>
+       <div class="acc-actions"><button class="btn small" id="friendsBtn">👥 ${t('friends')}<span class="dotc hidden" id="friendsOnline"></span></button><button class="btn small" id="boardBtn">🏆</button>${me.admin ? `<button class="btn small" id="adminBtn">⚙️ ${t('admin')}</button>` : ''}</div>`;
   $('loginBtn')?.addEventListener('click', openAuth);
+  $('friendsBtn')?.addEventListener('click', openFriends);
+  $('adminBtn')?.addEventListener('click', openAdmin);
+  updateFriendDot();
   $('profileBtn')?.addEventListener('click', openProfile);
   $('boardBtn')?.addEventListener('click', openBoard);
 }
@@ -240,8 +271,10 @@ async function openProfile() {
   openOverlay(`<h3>${me.avatar} ${esc(me.name)}</h3><p class="muted">${esc(me.email || '')}</p>
     <div class="stats-grid">${['played', 'won', 'lost', 'kots', 'points'].map(k => `<div><b>${num(st[k] || 0)}</b><span>${t('stats_' + k)}</span></div>`).join('')}</div>
     <h4>${t('history_title')}</h4><div class="hist" id="histList"><p class="muted">…</p></div>
+    ${me.canClaimAdmin ? `<button class="link" id="claimBtn">${t('claim_admin')}</button>` : ''}
     <div class="row"><button class="btn" id="logoutBtn">${t('logout')}</button><button class="btn primary" id="pClose">${t('close')}</button></div>`, 'menu');
   $('pClose').onclick = closeOverlay;
+  $('claimBtn')?.addEventListener('click', async () => { const r = await act('claim_admin'); if (r.ok) { toast(t('claim_done')); closeOverlay(); } });
   $('logoutBtn').onclick = async () => { closeOverlay(); store.set('guest', false); await call('logout'); };
   const r = await call('history');
   const el = $('histList'); if (!el) return;
@@ -280,6 +313,140 @@ function cardHTML(c, cls = '') {
 const rel = seat => { const you = S.st && S.st.you >= 0 ? S.st.you : 0; return (seat - you + 4) % 4; };
 const myTeam = () => (S.st && S.st.you >= 0 ? S.st.you : 0) % 2;
 const seatName = i => { const s = S.st?.seats[i]; return s ? (S.st.you === i ? t('you') : s.name) : '?'; };
+
+
+// ---------------- دوستان و دعوت ----------------
+S.friends = [];
+P.on('friends', list => { S.friends = list; updateFriendDot(); if (S.overlayKind === 'friends') renderFriendList(); });
+function updateFriendDot() {
+  const d = $('friendsOnline'); if (!d) return;
+  const n = S.friends.filter(f => f.online).length;
+  d.textContent = n ? num(n) : ''; d.classList.toggle('hidden', !n);
+}
+async function openFriends() {
+  if (!S.me || S.me.guest) return openAuth();
+  const inRoom = S.st && S.st.code && S.st.code !== 'SOLO';
+  openOverlay(`<h3>👥 ${t(inRoom ? 'invite_friends' : 'friends')}</h3>
+    <div class="code-card"><span class="muted">${t('my_code')}</span><b id="myCode" dir="ltr">…</b>
+      <div class="row tight"><button class="btn small" id="copyCode">📋</button><button class="btn small" id="shareCode">${t('share_code')}</button></div></div>
+    <form class="add-friend" id="addFriendForm"><input id="friendCode" maxlength="6" dir="ltr" autocomplete="off" autocapitalize="characters" placeholder="${t('friend_code')}"><button class="btn primary">${t('add_friend')}</button></form>
+    <div class="hist" id="friendList"></div>
+    <div class="row"><button class="btn" id="fClose">${t('close')}</button></div>`, 'friends');
+  $('fClose').onclick = closeOverlay;
+  const r = await call('friends');
+  const code = r.ok ? r.code : '';
+  if ($('myCode')) $('myCode').textContent = code || '—';
+  $('copyCode').onclick = async () => { try { await navigator.clipboard.writeText(code); toast(code + ' ✓'); } catch { toast(code); } };
+  $('shareCode').onclick = async () => {
+    const text = t('share_code_text', { code }) + '\n' + location.origin + location.pathname;
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch {} }
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+  };
+  $('addFriendForm').onsubmit = async e => {
+    e.preventDefault();
+    const v = $('friendCode').value.trim(); if (!v) return;
+    const res = await act('add_friend', { code: v });
+    if (res.ok) { toast(t('friend_added', { name: res.name || '' })); $('friendCode').value = ''; }
+  };
+  renderFriendList();
+}
+function renderFriendList() {
+  const el = $('friendList'); if (!el) return;
+  const inRoom = S.st && S.st.code && S.st.code !== 'SOLO' && S.st.status !== 'finished';
+  const inSeat = new Set((S.st?.seats || []).filter(Boolean).map(s => s.name));
+  el.innerHTML = S.friends.length ? S.friends.map(f => {
+    const here = inRoom && f.room === S.st.code;
+    const state = f.online ? (f.room ? t('in_game') : t('online_now')) : t('offline_since');
+    return `<div class="f-row"><span class="f-av">${f.avatar || '🙂'}<i class="st ${f.online ? 'on' : ''}"></i></span>
+      <span class="f-name">${esc(f.name)}<small>${state}</small></span>
+      ${inRoom && !here ? `<button class="btn small primary" data-inv="${f.uid}">${t('invite')}</button>` : here ? '<span class="muted">✓</span>' : ''}
+      <button class="x" data-rm="${f.uid}" aria-label="remove">×</button></div>`;
+  }).join('') : `<p class="muted">${t('no_friends')}</p>`;
+  el.onclick = async e => {
+    const inv = e.target.closest('[data-inv]'), rm = e.target.closest('[data-rm]');
+    if (inv) { const r = await act('invite', { uid: inv.dataset.inv }); if (r.ok) { inv.textContent = t('invited'); inv.disabled = true; } }
+    if (rm) { rm.disabled = true; await act('remove_friend', { uid: rm.dataset.rm }); }
+  };
+}
+P.on('invite', inv => {
+  sfx.turn(); try { navigator.vibrate && navigator.vibrate([80, 60, 80]); } catch {}
+  const prevKind = S.overlayKind;
+  if (['trump', 'match'].includes(prevKind)) return; // وسط کار مهم مزاحم نشویم
+  openOverlay(`<div class="center invite-card"><div class="inv-av">${inv.avatar || '🙂'}</div><h3>${t('invite_title', { name: esc(inv.name) })}</h3><p class="muted">${t('hokm')} · ${esc(inv.room)}</p></div>
+    <div class="row"><button class="btn" id="invNo">${t('later')}</button><button class="btn primary" id="invYes">${t('join_game')}</button></div>`, 'invite');
+  $('invNo').onclick = () => { closeOverlay(); call('answer_invite', { from: inv.from, accept: false }); };
+  $('invYes').onclick = async () => { closeOverlay(); await act('answer_invite', { from: inv.from, room: inv.room, accept: true }); };
+});
+P.on('banned', b => {
+  S.st = null; showScreen('home');
+  openOverlay(`<div class="center"><h3>⛔ ${t('banned')}</h3>${b && b.reason && b.reason !== '-' ? `<p class="muted">${t('banned_reason', { r: esc(b.reason) })}</p>` : ''}</div>
+    <div class="row"><button class="btn" id="bOut">${t('logout')}</button></div>`, 'banned');
+  $('bOut').onclick = async () => { closeOverlay(); await call('logout'); };
+});
+
+// ---------------- پنل مدیریت ----------------
+let adminTab = 'users', adminData = null, adminQ = '';
+async function openAdmin() {
+  openOverlay(`<h3>⚙️ ${t('admin')}</h3><div id="adminBody"><p class="muted">…</p></div>`, 'admin');
+  $('sheet').classList.add('wide');
+  await loadAdmin();
+}
+async function loadAdmin() {
+  const r = await act('admin_overview'); if (!r.ok) return;
+  adminData = r; renderAdmin();
+}
+function fmtDate(ts) { return ts ? new Date(ts).toLocaleDateString(S.lang === 'fa' ? 'fa-IR' : 'en-GB') : '—'; }
+function renderAdmin() {
+  const el = $('adminBody'); if (!el || !adminData) return;
+  const d = adminData, T = d.totals;
+  const tiles = [['a_total', T.users], ['a_online', T.online], ['a_games', T.games], ['a_active_rooms', T.rooms]]
+    .map(([k, v]) => `<div><b>${num(v)}</b><span>${t(k)}</span></div>`).join('');
+  const q = adminQ.toLowerCase();
+  const users = d.users.filter(u => !q || String(u.name || '').toLowerCase().includes(q) || String(u.code || '').toLowerCase().includes(q));
+  const body = adminTab === 'users'
+    ? `<input class="a-search" id="aSearch" value="${esc(adminQ)}" placeholder="${t('a_search')}">
+       <div class="a-list">${users.map(u => `
+        <div class="a-row ${u.banned ? 'banned' : ''}">
+          <span class="f-av">${u.avatar || '🙂'}<i class="st ${u.online ? 'on' : ''}"></i></span>
+          <span class="f-name">${esc(u.name || '?')} ${u.banned ? `<em>${t('a_banned_tag')}</em>` : ''}<small>${num(u.stats.played || 0)} ${t('a_games')} · ${num(u.stats.points || 0)} ${t('stats_points')} · <bdi dir="ltr">${esc(u.code || '')}</bdi></small>
+            <small>${t('a_joined')}: ${fmtDate(u.createdAt)} · ${t('a_last')}: ${u.online ? t('online_now') : fmtDate(u.lastSeen)}</small></span>
+          ${u.admin ? '<span class="muted">👑</span>' : `<span class="a-acts">
+            <button class="btn small" data-a="rename" data-u="${u.uid}">✏️</button>
+            <button class="btn small" data-a="reset" data-u="${u.uid}">↺</button>
+            ${u.banned ? `<button class="btn small" data-a="unban" data-u="${u.uid}">${t('a_unban')}</button>` : `<button class="btn small danger" data-a="ban" data-u="${u.uid}">${t('a_ban')}</button>`}</span>`}
+        </div>`).join('')}</div>`
+    : `<div class="a-list">${d.rooms.length ? d.rooms.map(r => `
+        <div class="a-row"><span class="f-av">🃏${r.online ? '<i class="st on"></i>' : ''}</span>
+          <span class="f-name" dir="auto"><b dir="ltr">${esc(r.code)}</b> · ${esc(r.status)}<small>${esc(r.players.join('، ') || '—')} · ${fmtDate(r.createdAt)}</small></span>
+          <span class="a-acts"><button class="btn small danger" data-a="close" data-c="${esc(r.code)}">${t('a_close')}</button></span></div>`).join('') : `<p class="muted">${t('a_no_rooms')}</p>`}</div>`;
+  el.innerHTML = `<div class="stats-grid four">${tiles}</div>
+    <div class="seg tabs"><button data-tab="users" class="${adminTab === 'users' ? 'on' : ''}">${t('a_users')} (${num(d.users.length)})</button><button data-tab="rooms" class="${adminTab === 'rooms' ? 'on' : ''}">${t('a_rooms')} (${num(d.rooms.length)})</button></div>
+    ${body}
+    <div class="a-confirm hidden" id="aConfirm"></div>
+    <div class="row"><button class="btn" id="aRefresh">↻</button><button class="btn primary" id="aClose">${t('close')}</button></div>`;
+  $('aClose').onclick = () => { $('sheet').classList.remove('wide'); closeOverlay(); };
+  $('aRefresh').onclick = loadAdmin;
+  const s = $('aSearch'); if (s) s.oninput = () => { adminQ = s.value; const pos = s.selectionStart; renderAdmin(); const n = $('aSearch'); n.focus(); n.setSelectionRange(pos, pos); };
+  el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; renderAdmin(); });
+  el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => adminAction(b.dataset.a, b.dataset.u, b.dataset.c));
+}
+// تأیید داخل خود صفحه (بدون پنجره‌ی مرورگر)
+function adminAction(kind, uid, code) {
+  const u = adminData.users.find(x => x.uid === uid) || {};
+  const box = $('aConfirm');
+  const field = kind === 'rename' ? `<input id="aInput" value="${esc(u.name || '')}" maxlength="18" placeholder="${t('a_new_name')}">` : kind === 'ban' ? `<input id="aInput" maxlength="80" placeholder="${t('a_reason')}">` : '';
+  const msg = kind === 'ban' ? t('a_confirm_ban', { name: esc(u.name) }) : kind === 'reset' ? t('a_confirm_reset', { name: esc(u.name) }) : kind === 'close' ? t('a_confirm_close', { code: esc(code) }) : kind === 'rename' ? t('a_rename') + ': ' + esc(u.name) : esc(u.name);
+  box.innerHTML = `<p>${msg}</p>${field}<div class="row tight"><button class="btn small" id="aNo">${t('cancel')}</button><button class="btn small primary" id="aYes">${t('confirm')}</button></div>`;
+  box.classList.remove('hidden'); box.scrollIntoView({ block: 'nearest' });
+  $('aNo').onclick = () => box.classList.add('hidden');
+  $('aYes').onclick = async () => {
+    const v = $('aInput') ? $('aInput').value : '';
+    const map = { ban: ['admin_ban', { uid, reason: v }], unban: ['admin_unban', { uid }], reset: ['admin_reset_stats', { uid }], rename: ['admin_rename', { uid, name: v }], close: ['admin_close_room', { code }] };
+    const r = await act(...map[kind]);
+    if (r.ok) { toast(t('done_ok')); await loadAdmin(); }
+  };
+  if (kind === 'unban') $('aYes').click();
+}
 
 // ---------------- خانه ----------------
 function renderCatalog() {
@@ -354,6 +521,7 @@ $('roomSettings').onclick = e => {
   if (b.dataset.pub) act('settings', { isPublic: b.dataset.pub === '1' });
 };
 $('startBtn').onclick = () => act('start');
+$('inviteFriendsBtn').onclick = () => openFriends();
 $('roomLeave').onclick = () => leave();
 $('copyLink').onclick = async () => {
   const link = inviteLink();
@@ -514,10 +682,10 @@ function renderOverlays(g) {
   if (g.phase === 'match_over') { if (S.overlayKind !== 'match') openMatchOver(g); return; }
   if (['trump', 'hand', 'match'].includes(S.overlayKind)) closeOverlay();
 }
-function openOverlay(html, kind) { S.overlayKind = kind; $('sheet').innerHTML = html; $('overlay').classList.remove('hidden'); }
+function openOverlay(html, kind) { S.overlayKind = kind; $('sheet').classList.toggle('wide', kind === 'admin'); $('sheet').innerHTML = html; $('overlay').classList.remove('hidden'); }
 function closeOverlay() { S.overlayKind = null; $('overlay').classList.add('hidden'); }
 $('overlay').addEventListener('click', e => {
-  if (S.overlayKind === 'hand' || (e.target.id === 'overlay' && S.overlayKind === 'menu')) closeOverlay();
+  if (S.overlayKind === 'hand' || (e.target.id === 'overlay' && ['menu', 'friends'].includes(S.overlayKind))) closeOverlay();
 });
 
 function openTrump(g) {
@@ -564,13 +732,14 @@ function openMenu() {
     <button class="btn" id="mAuto">${auto ? t('autoplay_on') : t('autoplay_off')}</button>
     <button class="btn" id="mSound">${S.sound ? t('sound_on') : t('sound_off')}</button>
     <button class="btn" id="mLang">${t('language')}</button>
-    ${S.st.code === 'SOLO' ? '' : `<button class="btn" id="mInvite">${t('copy_link')} · ${S.st.code}</button>`}
+    ${S.st.code === 'SOLO' ? '' : `<button class="btn" id="mFriends">👥 ${t('invite_friends')}</button><button class="btn" id="mInvite">${t('copy_link')} · ${S.st.code}</button>`}
     <button class="btn" id="mLeave">${t('leave')}</button>
     <button class="btn primary" id="mClose">${t('close')}</button></div>`, 'menu');
   $('mAuto').onclick = async () => { await act('autoplay', { value: !auto }); closeOverlay(); };
   $('mSound').onclick = () => { S.sound = !S.sound; store.set('sound', S.sound); applyLang(); openMenu(); };
   $('mLang').onclick = () => { S.lang = S.lang === 'fa' ? 'en' : 'fa'; store.set('lang', S.lang); applyLang(); openMenu(); };
   if ($('mInvite')) $('mInvite').onclick = () => $('copyLink').click();
+  if ($('mFriends')) $('mFriends').onclick = () => openFriends();
   $('mLeave').onclick = () => {
     openOverlay(`<h3>${t('confirm_leave')}</h3><div class="row"><button class="btn primary" id="yl">${t('yes_leave')}</button><button class="btn" id="nl">${t('close')}</button></div>`, 'menu');
     $('yl').onclick = () => leave();

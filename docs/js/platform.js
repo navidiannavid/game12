@@ -57,7 +57,7 @@ async function loadUser(user) {
   ref.child('stats').on('value', s => { me.stats = s.val(); emit('profile', profileView()); });
   return u;
 }
-const profileView = () => ({ uid: me.uid, name: me.name, avatar: me.avatar, email: me.email, guest: me.guest, stats: me.stats, online: hasFirebase() });
+const profileView = () => ({ uid: me.uid, name: me.name, avatar: me.avatar, email: me.email, guest: me.guest, stats: me.stats, online: hasFirebase(), code: me.code || null, admin: !!(typeof social !== 'undefined' && social.admin), canClaimAdmin: !!(typeof social !== 'undefined' && !me.guest && !social.adminsExist) });
 
 // ثبت نتیجه‌ی مسابقه در پروفایل (هر مسابقه فقط یک بار)
 async function recordMatch(matchId, info) {
@@ -168,8 +168,13 @@ class OnlineRoom {
     const onConn = s => { if (s.val()) { pres.onDisconnect().set(false); pres.set(true); } };
     conn.on('value', onConn); this.offs.push(() => conn.off('value', onConn));
     await db.ref('users/' + me.uid + '/room').set(this.code);
+    db.ref('status/' + me.uid + '/room').set(this.code).catch(() => {});
 
-    this.listen('meta', s => { this.meta = s.val(); this.hostCheck(); this.render(); });
+    this.listen('meta', s => {
+      const m = s.val();
+      if (!m && this.meta && room === this) { room = null; this.close(); db.ref('users/' + me.uid + '/room').remove(); emit('room_closed', this.code); return; }
+      this.meta = m; this.hostCheck(); this.render();
+    });
     this.listen('seats', s => { this.seats = seatsArr(s.val()); this.syncRunnerSeats(); this.render(); });
     this.listen('presence', s => { this.presence = s.val() || {}; this.syncPresence(); this.render(); });
     this.listen('pub', s => { this.pub = s.val(); this.afterPub(); this.render(); });
@@ -239,6 +244,7 @@ class OnlineRoom {
       await this.ref.child('presence/' + me.uid).onDisconnect().cancel();
       await this.ref.child('presence/' + me.uid).remove();
       await db.ref('users/' + me.uid + '/room').remove();
+      db.ref('status/' + me.uid + '/room').remove().catch(() => {});
     } catch (e) { console.warn(e); }
     this.close();
   }
@@ -411,7 +417,7 @@ async function openRoom(code) {
   r.render();
   return r;
 }
-const needOnline = () => { if (!db) throw err('offline'); if (me.guest) throw err('login_required'); };
+const needOnline = () => { if (!db) throw err('offline'); if (me.guest) throw err('login_required'); if (social.banned) throw err('banned'); };
 
 // ---------- فرمان‌ها ----------
 const handlers = {
@@ -419,7 +425,13 @@ const handlers = {
     if (name !== undefined) me.name = clean(name) || me.name;
     if (AVATARS.includes(avatar)) me.avatar = avatar;
     if (me.guest) saveGuest();
-    else await db.ref('users/' + me.uid).update({ name: me.name, avatar: me.avatar });
+    else {
+      await db.ref('users/' + me.uid).update({ name: me.name, avatar: me.avatar });
+      // اسم تازه در لیست دوستان دیگران هم عوض شود
+      const up = {};
+      Object.keys(social.friends || {}).forEach(fid => { up['friends/' + fid + '/' + me.uid + '/name'] = me.name; up['friends/' + fid + '/' + me.uid + '/avatar'] = me.avatar; });
+      if (Object.keys(up).length) db.ref().update(up).catch(e => console.warn(e.message));
+    }
     if (room instanceof OnlineRoom) {
       const i = room.you();
       if (i >= 0) await room.ref.child('seats/' + i).update({ name: me.name, avatar: me.avatar });
@@ -519,7 +531,7 @@ const handlers = {
     return {};
   },
   async reset_password({ email }) { if (!auth) throw err('offline'); await auth.sendPasswordResetEmail(String(email).trim()); return {}; },
-  async logout() { if (room) await handlers.leave_room(); if (auth) await auth.signOut(); return {}; },
+  async logout() { if (room) await handlers.leave_room(); if (db && me.uid) await db.ref('status/' + me.uid).set({ online: false, t: firebase.database.ServerValue.TIMESTAMP }).catch(() => {}); if (auth) await auth.signOut(); return {}; },
   async guest() { me.guest = true; me.uid = null; guestProfile(); emit('ready', profileView()); return {}; },
 
   async leaderboard() {
@@ -536,6 +548,140 @@ const handlers = {
   },
 };
 
+// ===================== دوستان، دعوت و مدیریت =====================
+const social = { offs: [], friends: {}, status: {}, admin: false, adminsExist: true, banned: null };
+function socialOff() { social.offs.forEach(f => f()); social.offs = []; social.friends = {}; social.status = {}; social.admin = false; social.banned = null; }
+function sOn(ref, ev, fn) { ref.on(ev, fn, e => console.warn('social', e.message)); social.offs.push(() => ref.off(ev, fn)); }
+const friendsView = () => Object.keys(social.friends).map(uid => {
+  const f = social.friends[uid] || {}, st = social.status[uid] || {};
+  return { uid, name: f.name, avatar: f.avatar, online: !!st.online, room: st.room || null, lastSeen: st.t || 0 };
+}).sort((a, b) => (b.online - a.online) || String(a.name).localeCompare(String(b.name)));
+
+async function ensureCode() {
+  const ref = db.ref('users/' + me.uid + '/code');
+  const cur = (await ref.once('value')).val();
+  if (cur) { me.code = cur; return cur; }
+  for (let k = 0; k < 10; k++) {
+    const code = Array.from({ length: 6 }, () => CODE_CHARS[rnd(CODE_CHARS.length)]).join('');
+    const r = await db.ref('codes/' + code).transaction(c => (c ? undefined : me.uid));
+    if (r.committed) { await ref.set(code); me.code = code; return code; }
+  }
+  return null;
+}
+function setStatus(extra) {
+  if (me.guest || !db) return;
+  const ref = db.ref('status/' + me.uid);
+  ref.onDisconnect().set({ online: false, t: firebase.database.ServerValue.TIMESTAMP });
+  ref.set(Object.assign({ online: true, t: firebase.database.ServerValue.TIMESTAMP, room: (room instanceof OnlineRoom) ? room.code : null }, extra || {}));
+}
+async function startSocial() {
+  socialOff();
+  social.banned = (await db.ref('banned/' + me.uid).once('value')).val();
+  if (social.banned) { emit('banned', social.banned); return; }
+  await ensureCode().catch(e => console.warn('code', e.message));
+  setStatus();
+  const conn = db.ref('.info/connected');
+  sOn(conn, 'value', s => { if (s.val()) setStatus(); });
+  sOn(db.ref('banned/' + me.uid), 'value', s => { social.banned = s.val(); if (social.banned) emit('banned', social.banned); });
+  // دوستان
+  const watchStatus = uid => {
+    if (social.status[uid] !== undefined) return;
+    social.status[uid] = {};
+    sOn(db.ref('status/' + uid), 'value', s => { social.status[uid] = s.val() || {}; emit('friends', friendsView()); });
+  };
+  sOn(db.ref('friends/' + me.uid), 'value', s => {
+    social.friends = s.val() || {};
+    Object.keys(social.friends).forEach(watchStatus);
+    emit('friends', friendsView());
+  });
+  // دعوت‌های رسیده
+  sOn(db.ref('invites/' + me.uid), 'child_added', s => {
+    const inv = s.val(); if (!inv) return;
+    if (!inv.t || Date.now() + serverOffset - inv.t > 5 * 60 * 1000) { s.ref.remove(); return; }
+    if (room instanceof OnlineRoom && room.code === inv.room) { s.ref.remove(); return; }
+    emit('invite', Object.assign({ from: s.key }, inv));
+  });
+  // مدیر
+  sOn(db.ref('admins'), 'value', s => {
+    const a = s.val() || {};
+    social.adminsExist = Object.keys(a).length > 0;
+    social.admin = a[me.uid] === true;
+    emit('profile', profileView());
+  });
+}
+const needAdmin = () => { if (!social.admin) throw err('not_admin'); };
+
+Object.assign(handlers, {
+  async friends() { if (me.guest || !db) return { list: [], code: null }; return { list: friendsView(), code: me.code || await ensureCode() }; },
+  async add_friend({ code }) {
+    needOnline();
+    code = clean(code, 8).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const uid = (await db.ref('codes/' + code).once('value')).val();
+    if (!uid) throw err('friend_not_found');
+    if (uid === me.uid) throw err('friend_self');
+    const u = (await db.ref('users/' + uid).once('value')).val() || {};
+    const now = firebase.database.ServerValue.TIMESTAMP;
+    await db.ref().update({
+      ['friends/' + me.uid + '/' + uid]: { name: u.name || '?', avatar: u.avatar || '🙂', t: now },
+      ['friends/' + uid + '/' + me.uid]: { name: me.name, avatar: me.avatar, t: now },
+    });
+    return { name: u.name };
+  },
+  async remove_friend({ uid }) {
+    needOnline();
+    await db.ref().update({ ['friends/' + me.uid + '/' + uid]: null, ['friends/' + uid + '/' + me.uid]: null });
+    return {};
+  },
+  async invite({ uid }) {
+    needOnline();
+    if (!(room instanceof OnlineRoom)) throw err('no_room');
+    await db.ref('invites/' + uid + '/' + me.uid).set({ name: me.name, avatar: me.avatar, room: room.code, t: firebase.database.ServerValue.TIMESTAMP });
+    return {};
+  },
+  async answer_invite({ from, room: code, accept }) {
+    needOnline();
+    await db.ref('invites/' + me.uid + '/' + from).remove();
+    if (accept) { await openRoom(String(code).toUpperCase()); return { code }; }
+    return {};
+  },
+
+  // ---- مدیریت ----
+  async claim_admin() {
+    needOnline();
+    if (social.adminsExist) throw err('not_admin');
+    await db.ref('admins/' + me.uid).set(true);
+    return {};
+  },
+  async admin_overview() {
+    needAdmin();
+    const [users, status, banned, rooms] = await Promise.all(['users', 'status', 'banned', 'rooms'].map(p => db.ref(p).once('value').then(s => s.val() || {})));
+    const list = Object.keys(users).map(uid => {
+      const u = users[uid] || {}, st = status[uid] || {};
+      return { uid, name: u.name, avatar: u.avatar, code: u.code, createdAt: u.createdAt || 0, stats: u.stats || {}, online: !!st.online, lastSeen: st.t || 0, banned: !!banned[uid], admin: uid === me.uid };
+    }).sort((a, b) => (b.online - a.online) || (b.lastSeen - a.lastSeen));
+    const roomList = Object.keys(rooms).map(code => {
+      const r = rooms[code] || {}, m = r.meta || {}, seats = seatsArr(r.seats), pres = r.presence || {};
+      return { code, status: m.status || '?', createdAt: m.createdAt || 0, players: seats.filter(x => x && x.kind === 'human').map(x => x.name), online: Object.values(pres).filter(Boolean).length };
+    }).sort((a, b) => (b.online - a.online) || (b.createdAt - a.createdAt));
+    return {
+      users: list, rooms: roomList,
+      totals: { users: list.length, online: list.filter(u => u.online).length, games: list.reduce((a, u) => a + (u.stats.played || 0), 0), rooms: roomList.filter(r => r.online > 0).length },
+    };
+  },
+  async admin_ban({ uid, reason }) { needAdmin(); if (uid === me.uid) throw err('self'); await db.ref('banned/' + uid).set({ reason: clean(reason, 80) || '-', by: me.uid, t: firebase.database.ServerValue.TIMESTAMP }); return {}; },
+  async admin_unban({ uid }) { needAdmin(); await db.ref('banned/' + uid).remove(); return {}; },
+  async admin_reset_stats({ uid }) {
+    needAdmin();
+    await db.ref().update({ ['users/' + uid + '/stats']: { played: 0, won: 0, lost: 0, kots: 0, points: 0 }, ['history/' + uid]: null });
+    return {};
+  },
+  async admin_rename({ uid, name }) { needAdmin(); name = clean(name); if (!name) throw err('name_required'); await db.ref('users/' + uid + '/name').set(name); return {}; },
+  async admin_close_room({ code }) {
+    needAdmin();
+    await db.ref().update({ ['rooms/' + code]: null, ['lobby/' + code]: null });
+    return {};
+  },
+});
 
 async function call(ev, data) {
   try {
@@ -558,10 +704,12 @@ function boot() {
   try { initFirebase(); } catch (e) { console.error(e); emit('ready', profileView()); return; }
   auth.onAuthStateChanged(async user => {
     if (room instanceof OnlineRoom) { const r = room; room = null; r.close(); }
-    if (!user) { me.uid = null; me.guest = true; me.stats = null; emit('signed_out', profileView()); return; }
+    if (!user) { socialOff(); me.uid = null; me.guest = true; me.stats = null; me.code = null; emit('signed_out', profileView()); return; }
     try {
       const u = await loadUser(user);
+      await startSocial();
       emit('ready', profileView());
+      if (social.banned) return;
       // برگشت خودکار به اتاقی که در آن بودیم
       const params = new URLSearchParams(location.search);
       const invite = params.get('room');
