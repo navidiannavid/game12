@@ -19,8 +19,8 @@ const I18N = {
     target_label: 'امتیاز برد', visibility: 'نمایش اتاق', public: 'عمومی', private: 'خصوصی',
     us: 'ما', them: 'حریف', to: 'تا', tricks: 'دست',
     picking_hakem: 'تعیین حاکم… اولین آس حاکم است', hakem_is: '{name} حاکم شد 👑',
-    choose_trump_title: 'حکم را انتخاب کن', choose_trump_hint: 'این ۵ کارت اول توست. با دیدن آن‌ها خال حکم را تعیین کن.',
-    hakem_choosing: '{name} دارد حکم را انتخاب می‌کند…', your_turn: 'نوبت توست', turn_of: 'نوبت {name}',
+    choose_trump_title: 'حکم را انتخاب کن', choose_trump_hint: '',
+    hakem_choosing: '{name} دارد حکم را انتخاب می‌کند…', your_turn: 'نوبت شما', turn_of: 'نوبت {name}',
     S: 'پیک', H: 'دل', D: 'خشت', C: 'گشنیز',
     hand_won_us: 'این دست مال ما شد', hand_won_them: 'این دست را باختیم',
     kot: 'کُت! (+۲)', hakem_kot: 'حاکم کُت! (+۳)', plus1: '+۱ امتیاز',
@@ -68,7 +68,7 @@ const I18N = {
     target_label: 'Winning score', visibility: 'Room visibility', public: 'Public', private: 'Private',
     us: 'Us', them: 'Them', to: 'to', tricks: 'tricks',
     picking_hakem: 'Choosing the Hakem… first ace wins', hakem_is: '{name} is the Hakem 👑',
-    choose_trump_title: 'Choose trump', choose_trump_hint: 'These are your first 5 cards. Pick the trump suit.',
+    choose_trump_title: 'Choose trump', choose_trump_hint: '',
     hakem_choosing: '{name} is choosing trump…', your_turn: 'Your turn', turn_of: "{name}'s turn",
     S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs',
     hand_won_us: 'We won this hand', hand_won_them: 'We lost this hand',
@@ -365,10 +365,24 @@ async function leave() { await call('leave_room'); S.st = null; S.chat = []; clo
 // ---------------- میز بازی ----------------
 function renderScore(g) {
   const us = myTeam(), them = 1 - us;
-  $('scoreboard').innerHTML =
-    `<div class="team-score us"><span class="dot"></span>${t('us')} <strong>${num(g.scores[us])}</strong><span class="tr">${g.phase !== 'pick_hakem' ? '· ' + num(g.tricksWon[us]) + ' ' + t('tricks') : ''}</span></div>` +
-    `<span class="target">${t('to')} ${num(g.target)}</span>` +
-    `<div class="team-score them"><span class="dot"></span>${t('them')} <strong>${num(g.scores[them])}</strong><span class="tr">${g.phase !== 'pick_hakem' ? '· ' + num(g.tricksWon[them]) + ' ' + t('tricks') : ''}</span></div>`;
+  const st = S.st;
+  const team = tm => [0, 1, 2, 3].filter(i => i % 2 === tm).map(i => st.seats[i] ? st.seats[i].avatar : '');
+  const pips = (n, cls) => Array.from({ length: 7 }, (_, i) => `<i class="pip-dot ${i < n ? 'on ' + cls : ''}"></i>`).join('');
+  const showTricks = g.phase !== 'pick_hakem' && g.phase !== 'choose_trump';
+  const trump = g.trump ? `<span class="sb-trump ${'HD'.includes(g.trump) ? 'red' : ''}" title="${t(g.trump)}">${SUIT_SYM[g.trump]}</span>` : `<span class="sb-trump empty">?</span>`;
+  const block = (tm, cls, label) => `
+    <div class="sb-team ${cls}">
+      <div class="sb-top"><span class="sb-avs">${team(tm).join('')}</span><span class="sb-label">${label}</span><b class="sb-score">${g.scores[tm]}</b></div>
+      <div class="sb-pips" aria-label="${num(g.tricksWon[tm])} ${t('tricks')}">${showTricks ? pips(g.tricksWon[tm], cls) : ''}</div>
+    </div>`;
+  $('scoreboard').innerHTML = block(us, 'us', t('us')) +
+    `<div class="sb-mid">${trump}<span class="sb-target">${t('to')} ${g.target}</span></div>` +
+    block(them, 'them', t('them'));
+  // امتیاز تازه
+  const prevG = S.prev?.game_state;
+  if (prevG && prevG.scores) [us, them].forEach((tm, k) => {
+    if (g.scores[tm] > prevG.scores[tm]) $('scoreboard').querySelectorAll('.sb-score')[k].classList.add('bump');
+  });
 }
 function renderSeats(g) {
   const st = S.st;
@@ -402,15 +416,25 @@ function renderCenter(g) {
   clearInterval(revealTimer); revealTimer = null;
   trickEl.className = 'trick';
   const prevIds = new Set((prevG?.trick || []).map(x => x.card.id));
-  trickEl.innerHTML = g.trick.map(x => cardHTML(x.card, 'p' + rel(x.seat) + (prevIds.has(x.card.id) ? '' : ' enter') + (g.phase === 'trick_done' && x.seat === g.trickWinner ? ' win' : ''))).join('');
+  const done = g.phase === 'trick_done';
+  trickEl.classList.toggle('decided', done);
+  trickEl.innerHTML = g.trick.map(x => cardHTML(x.card, 'p' + rel(x.seat) + (prevIds.has(x.card.id) ? '' : ' enter') + (done ? (x.seat === g.trickWinner ? ' win' : ' lose') : ''))).join('');
+  if (done && prevG?.phase !== 'trick_done') showTrickWin(g.trickWinner);
   if (g.trick.length > (prevG?.trick?.length || 0) || (prevG && prevG.trick.length && !g.trick.length)) sfx.card();
-  if (g.phase === 'trick_done') collectTimer = setTimeout(() => trickEl.classList.add('go-' + rel(g.trickWinner)), 850);
+  if (done) collectTimer = setTimeout(() => trickEl.classList.add('go-' + rel(g.trickWinner)), 1000);
 
-  let msg = '';
-  if (g.phase === 'choose_trump' && g.hakem !== S.st.you) msg = t('hakem_choosing', { name: esc(seatName(g.hakem)) });
-  else if (g.phase === 'play' && g.trick.length === 0 && g.turn !== S.st.you) msg = t('turn_of', { name: esc(seatName(g.turn)) });
-  else if (g.phase === 'play' && g.turn === S.st.you && g.trick.length === 0) msg = t('your_turn');
-  $('centerMsg').innerHTML = msg;
+  $('centerMsg').innerHTML = g.phase === 'choose_trump' && g.hakem !== S.st.you ? `👑 ${esc(seatName(g.hakem))}` : '';
+}
+// نشان برنده‌ی دست کنار بازیکن
+function showTrickWin(seat) {
+  const el = $('seat' + rel(seat)); if (!el) return;
+  el.querySelector('.trick-win')?.remove();
+  const b = document.createElement('div');
+  b.className = 'trick-win ' + (seat % 2 === myTeam() ? 'us' : 'them');
+  b.textContent = '+1';
+  el.appendChild(b);
+  setTimeout(() => b.remove(), 1500);
+  sfx.trick();
 }
 function runReveal(g) {
   const trickEl = $('trick'); trickEl.className = 'trick'; trickEl.innerHTML = '';
@@ -459,37 +483,16 @@ function renderHand(g) {
 }
 function renderTurnBar(g) {
   const st = S.st, bar = $('turnBar'); if (!bar) return;
-  let text = '', mine = false;
-  const you = st.you;
-  if (g.phase === 'pick_hakem') text = t('bar_hakem_pick');
-  else if (g.phase === 'choose_trump') { mine = g.hakem === you; text = mine ? t('bar_choose') : t('bar_hakem', { name: esc(seatName(g.hakem)) }); }
-  else if (g.phase === 'play') {
-    mine = g.turn === you;
-    if (mine) {
-      const led = g.trick.length ? g.trick[0].card.s : null;
-      const canFollow = led && g.hand.some(c => c.s === led);
-      text = !led ? t('bar_your_lead') : canFollow ? t('bar_follow', { suit: SUIT_SYM[led] + ' ' + t(led) }) : t('bar_your_turn');
-    } else text = t('bar_waiting', { name: esc(seatName(g.turn)) });
-  }
-  else if (g.phase === 'trick_done') text = t('bar_trick', { name: esc(seatName(g.trickWinner)) });
-  else if (g.phase === 'hand_over') text = t('bar_next_hand');
-  bar.innerHTML = text;
+  const mine = (g.phase === 'play' && g.turn === st.you) || (g.phase === 'choose_trump' && g.hakem === st.you);
+  bar.textContent = mine ? t('your_turn') : '';
   bar.classList.toggle('mine', mine);
-  bar.classList.toggle('hidden', !text);
+  bar.classList.toggle('hidden', !mine);
 }
 let playing = false;
 $('hand').addEventListener('click', async e => {
   const el = e.target.closest('.card'); if (!el || !S.st) return;
   const g = S.st.game_state; if (!g) return;
-  if (g.phase !== 'play' || g.turn !== S.st.you) {
-    if (g.phase === 'play') toast(t('wait_turn', { name: seatName(g.turn) }));
-    return shake(el);
-  }
-  if (!el.classList.contains('legal')) {
-    const led = g.trick.length ? g.trick[0].card.s : null;
-    if (led) toast(t('must_follow', { suit: SUIT_SYM[led] + ' ' + t(led) }));
-    return shake(el);
-  }
+  if (g.phase !== 'play' || g.turn !== S.st.you || !el.classList.contains('legal')) return shake(el);
   if (playing) return;
   playing = true;
   el.classList.add('playing');
@@ -520,7 +523,7 @@ $('overlay').addEventListener('click', e => {
 function openTrump(g) {
   const five = g.hand.length ? g.hand.map(c => cardHTML(c)).join('') : '<p class="muted">…</p>';
   const btns = ['S', 'H', 'D', 'C'].map(s => `<button class="${'HD'.includes(s) ? 'red' : ''}" data-suit="${s}">${SUIT_SYM[s]}<span>${t(s)}</span></button>`).join('');
-  openOverlay(`<h3>${t('choose_trump_title')} 👑</h3><p class="muted">${t('choose_trump_hint')}</p><div class="five">${five}</div><div class="suit-grid">${btns}</div>`, 'trump');
+  openOverlay(`<h3>${t('choose_trump_title')} 👑</h3><div class="five">${five}</div><div class="suit-grid">${btns}</div>`, 'trump');
   $('sheet').querySelector('.suit-grid').onclick = async e => {
     const b = e.target.closest('button'); if (!b || S.trumpSent === g.handNo) return;
     S.trumpSent = g.handNo;
@@ -538,7 +541,7 @@ function openHandOver(g) {
   openOverlay(`<div class="center"><h3>${won ? t('hand_won_us') : t('hand_won_them')}</h3>
     <div class="big-result">${kind}</div>
     <div class="score-line"><span>${t('us')} <b>${num(g.scores[us])}</b></span><span>${t('them')} <b>${num(g.scores[1 - us])}</b></span></div>
-    <p class="muted">${t('to')} ${num(g.target)}</p><p class="muted small">${t('tap_close')}</p></div>`, 'hand');
+    <p class="muted">${t('to')} ${num(g.target)}</p></div>`, 'hand');
 }
 function openMatchOver(g) {
   const won = g.matchWinner === myTeam();

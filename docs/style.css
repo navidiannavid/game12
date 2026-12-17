@@ -330,3 +330,47 @@ html[lang=en] .brand { letter-spacing: .5px; }
 .suit-grid button.picked { box-shadow: 0 0 0 3px var(--saffron); }
 .suit-grid button:disabled { opacity: .6; }
 .small { font-size: .8rem; }
+
+/* ---------- pro scoreboard ---------- */
+.scoreboard { gap: 6px; align-items: stretch; }
+.sb-team { flex: 1; min-width: 0; max-width: 220px; display: grid; gap: 5px; padding: 6px 10px 7px; border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02)); border: 1px solid rgba(255,255,255,.08); }
+.sb-team.us { border-color: rgba(232,163,61,.45); }
+.sb-team.them { border-color: rgba(127,200,214,.35); }
+.sb-top { display: flex; align-items: center; gap: 6px; }
+.sb-avs { font-size: .9rem; letter-spacing: -3px; white-space: nowrap; }
+.sb-label { font-size: .78rem; color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-score { font-family: 'Lalezar', 'Vazirmatn', sans-serif; font-weight: 400; font-size: 1.7rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.sb-team.us .sb-score { color: var(--team-a); }
+.sb-team.them .sb-score { color: var(--team-b); }
+.sb-score.bump { animation: bump .6s ease-out; }
+@keyframes bump { 40% { transform: scale(1.5); } }
+.sb-pips { display: flex; gap: 3px; height: 7px; direction: ltr; }
+.sb-team.us .sb-pips { justify-content: flex-start; }
+.pip-dot { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); transition: background .3s; }
+.pip-dot.on.us { background: var(--team-a); box-shadow: 0 0 6px rgba(232,163,61,.6); }
+.pip-dot.on.them { background: var(--team-b); box-shadow: 0 0 6px rgba(127,200,214,.5); }
+.sb-mid { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 46px; }
+.sb-trump { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 1.35rem; color: var(--ink);
+  background: radial-gradient(circle at 35% 30%, var(--saffron-soft), var(--saffron) 60%, #a86c1a); box-shadow: 0 3px 8px rgba(0,0,0,.35); }
+.sb-trump.red { color: var(--pom); }
+.sb-trump.empty { background: rgba(255,255,255,.08); color: var(--muted); font-size: 1rem; box-shadow: none; }
+.sb-target { font-size: .68rem; color: var(--muted); white-space: nowrap; }
+#trumpMedal { display: none !important; }
+.game-bar { align-items: center; }
+@media (max-width: 420px) { .sb-avs { display: none; } .sb-team { padding: 5px 8px 6px; } }
+
+/* ---------- clear trick winner ---------- */
+.trick.decided .card.lose { opacity: .45; filter: saturate(.5); }
+.trick .card.win { z-index: 5; box-shadow: 0 0 0 3px var(--saffron), 0 0 24px rgba(232,163,61,.75), 0 10px 22px rgba(0,0,0,.4); }
+.trick.decided .card.win.p0 { transform: translate(-50%, -10%) scale(1.14); }
+.trick.decided .card.win.p2 { transform: translate(-50%, -90%) scale(1.14); }
+.trick.decided .card.win.p1 { transform: translate(12%, -50%) rotate(6deg) scale(1.14); }
+.trick.decided .card.win.p3 { transform: translate(-112%, -50%) rotate(-6deg) scale(1.14); }
+.trick-win { direction: ltr; unicode-bidi: isolate; position: absolute; top: -26px; font-family: 'Lalezar', 'Vazirmatn', sans-serif; font-size: 1.5rem; padding: 0 10px; border-radius: 10px;
+  color: var(--ink); animation: rise 1.5s ease-out forwards; z-index: 6; pointer-events: none; }
+.trick-win.us { background: var(--team-a); }
+.trick-win.them { background: var(--team-b); }
+.seat.rel-0 .trick-win { top: -34px; inset-inline-start: 6px; }
+@keyframes rise { 0% { transform: translateY(8px) scale(.6); opacity: 0; } 20% { transform: none; opacity: 1; } 80% { opacity: 1; } 100% { transform: translateY(-14px); opacity: 0; } }
+.turn-bar.mine { padding: 5px 18px; font-size: .95rem; }
