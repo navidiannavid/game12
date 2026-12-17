@@ -1,0 +1,559 @@
+// لایه‌ی ارتباط: حساب کاربری، ذخیره‌سازی، اتاق‌های آنلاین (Firebase) و بازی تکی.
+// app.js فقط با Platform.call(...) و Platform.on(...) کار می‌کند.
+(function () {
+'use strict';
+const { Runner, legalFor, TURN_SECONDS } = window.HokmRunner;
+const BOT_NAMES = ['آرش', 'سارا', 'کاوه', 'مینا', 'بهرام', 'نگار', 'رستم', 'پریا', 'داریوش', 'لیلا', 'سهراب', 'شیرین'];
+const AVATARS = ['🦁', '🐯', '🦊', '🐼', '🐨', '🐸', '🦉', '🐺', '🦄', '🐙', '🐬', '🦅'];
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const rnd = n => Math.floor(Math.random() * n);
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const clean = (s, n = 18) => String(s || '').replace(/[<>\n\r\t]/g, '').trim().slice(0, n);
+const err = code => { const e = new Error(code); e.code = code; return e; };
+
+// ---------- رویدادها ----------
+const listeners = {};
+function emit(ev, data) { (listeners[ev] || []).slice().forEach(f => { try { f(data); } catch (e) { console.error(e); } }); }
+
+function botSeat(taken) {
+  const used = new Set(taken.filter(Boolean).map(s => s.name));
+  const free = BOT_NAMES.filter(n => !used.has(n));
+  return { kind: 'bot', name: free[rnd(free.length)] || 'ربات', avatar: '🤖' };
+}
+const seatsArr = obj => [0, 1, 2, 3].map(i => (obj && obj[i]) || null);
+
+// ---------- Firebase ----------
+let fb = null, auth = null, db = null, serverOffset = 0;
+const hasFirebase = () => !!(window.firebase && window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey);
+function initFirebase() {
+  if (fb || !hasFirebase()) return;
+  fb = firebase.initializeApp(window.FIREBASE_CONFIG);
+  auth = firebase.auth();
+  db = firebase.database();
+  db.ref('.info/serverTimeOffset').on('value', s => { serverOffset = s.val() || 0; });
+  db.ref('.info/connected').on('value', s => emit(s.val() ? 'connect' : 'disconnect'));
+}
+const serverNow = () => Date.now() + serverOffset;
+
+// ---------- کاربر ----------
+const me = { uid: null, name: '', avatar: AVATARS[rnd(AVATARS.length)], email: '', guest: true, stats: null };
+
+function guestProfile() {
+  try { const p = JSON.parse(localStorage.getItem('dh_guest') || '{}'); if (p.name) me.name = p.name; if (p.avatar) me.avatar = p.avatar; } catch (e) {}
+}
+function saveGuest() { try { localStorage.setItem('dh_guest', JSON.stringify({ name: me.name, avatar: me.avatar })); } catch (e) {} }
+
+async function loadUser(user) {
+  me.uid = user.uid; me.email = user.email || ''; me.guest = false;
+  const ref = db.ref('users/' + user.uid);
+  const snap = await ref.once('value');
+  let u = snap.val();
+  if (!u || !u.name) {
+    u = Object.assign({ name: clean(user.displayName) || (user.email || 'بازیکن').split('@')[0].slice(0, 18), avatar: me.avatar, createdAt: firebase.database.ServerValue.TIMESTAMP,
+      stats: { played: 0, won: 0, lost: 0, kots: 0, points: 0 } }, u || {});
+    await ref.update(u);
+  }
+  me.name = u.name; me.avatar = u.avatar || me.avatar; me.stats = u.stats || null;
+  ref.child('stats').on('value', s => { me.stats = s.val(); emit('profile', profileView()); });
+  return u;
+}
+const profileView = () => ({ uid: me.uid, name: me.name, avatar: me.avatar, email: me.email, guest: me.guest, stats: me.stats, online: hasFirebase() });
+
+// ثبت نتیجه‌ی مسابقه در پروفایل (هر مسابقه فقط یک بار)
+async function recordMatch(matchId, info) {
+  if (me.guest || !db || !matchId) return;
+  const h = db.ref('history/' + me.uid + '/' + matchId);
+  const res = await h.transaction(cur => (cur ? undefined : Object.assign({ at: firebase.database.ServerValue.TIMESTAMP }, info)));
+  if (!res.committed) return;
+  await db.ref('users/' + me.uid + '/stats').transaction(s => {
+    s = s || { played: 0, won: 0, lost: 0, kots: 0, points: 0 };
+    s.played = (s.played || 0) + 1;
+    if (info.won) s.won = (s.won || 0) + 1; else s.lost = (s.lost || 0) + 1;
+    s.kots = (s.kots || 0) + (info.kots || 0);
+    s.points = (s.points || 0) + (info.won ? 10 : 2) + (info.kots || 0) * 2;
+    return s;
+  });
+}
+
+// ---------- اتاق فعلی ----------
+let room = null; // SoloRoom | OnlineRoom
+
+function baseView(r, extra) {
+  return Object.assign({
+    code: r.code, game: 'hokm', status: r.status, isPublic: !!r.isPublic, target: r.target,
+    isHost: r.isHost(), you: r.you(), spectators: 0, now: serverNow(), turnSeconds: TURN_SECONDS,
+  }, extra);
+}
+function gameState(pub, hand, you) {
+  if (!pub) return null;
+  const g = Object.assign({ trick: [], scores: [0, 0], tricksWon: [0, 0], counts: [0, 0, 0, 0] }, pub);
+  g.trick = g.trick || []; g.hand = you >= 0 ? (hand || []) : [];
+  g.legal = legalFor(g, g.hand, you);
+  return g;
+}
+// نتیجه‌ی مسابقه از دید یک بازیکن
+function matchInfo(pub, seats, you) {
+  const team = you % 2;
+  const partner = seats[(you + 2) % 4];
+  return {
+    won: pub.matchWinner === team, us: pub.scores[team], them: pub.scores[1 - team], target: pub.target,
+    kots: 0, partner: partner ? partner.name : '', mode: '',
+  };
+}
+
+// ===================== بازی تکی =====================
+class SoloRoom {
+  constructor(target) {
+    this.code = 'SOLO'; this.target = target; this.isPublic = false; this.status = 'playing';
+    this.matchId = 'solo-' + newId();
+    const taken = [{ kind: 'human', uid: me.uid || 'me', name: me.name || 'شما', avatar: me.avatar, connected: true }];
+    for (let i = 1; i < 4; i++) taken.push(botSeat(taken));
+    this.runner = new Runner({ seats: taken, target, now: serverNow, onChange: () => this.changed() });
+    this.kots = 0; this.lastHandNo = 0;
+  }
+  isHost() { return true; }
+  you() { return 0; }
+  start() { this.status = 'playing'; this.matchId = 'solo-' + newId(); this.kots = 0; this.runner.stopped = false; this.runner.start(); }
+  changed() {
+    const pub = this.runner.publicView();
+    if (pub.lastHand && pub.handNo !== this.lastHandNo && pub.phase !== 'play') {
+      this.lastHandNo = pub.handNo;
+      if (pub.lastHand.winTeam === 0 && pub.lastHand.kind !== 'normal') this.kots++;
+    }
+    if (pub.phase === 'match_over') {
+      this.status = 'finished';
+      const info = matchInfo(pub, this.runner.seats, 0); info.mode = 'solo'; info.kots = this.kots;
+      recordMatch(this.matchId, info).catch(console.error);
+    }
+    emit('state', this.view());
+  }
+  view() {
+    return baseView(this, {
+      seats: this.runner.seats.map((s, i) => ({ kind: s.kind, name: s.name, avatar: s.avatar, connected: true, isHost: i === 0, autoplay: !!s.autoplay, seat: i })),
+      deadline: this.runner.deadline,
+      game_state: gameState(this.runner.publicView(), this.runner.handOf(0), 0),
+    });
+  }
+  async act(type, data) { this.runner.act(0, type, data); }
+  leave() { this.runner.stop(); }
+}
+
+// ===================== اتاق آنلاین =====================
+class OnlineRoom {
+  constructor(code) {
+    this.code = code; this.ref = db.ref('rooms/' + code);
+    this.meta = null; this.seats = [null, null, null, null]; this.presence = {}; this.pub = null; this.hand = [];
+    this.runner = null; this.offs = []; this.hostWatch = null; this.recorded = new Set();
+    this.kots = 0; this.lastHandNo = 0; this.chatReady = false;
+  }
+  get status() { return this.meta ? this.meta.status : 'waiting'; }
+  get target() { return this.meta ? this.meta.target : 7; }
+  get isPublic() { return this.meta ? !!this.meta.isPublic : false; }
+  isHost() { return !!(this.meta && this.meta.host === me.uid); }
+  you() { return this.seats.findIndex(s => s && s.kind === 'human' && s.uid === me.uid); }
+
+  listen(path, fn, ev = 'value') {
+    const r = path ? this.ref.child(path) : this.ref;
+    r.on(ev, fn, e => console.warn('read', path, e.message));
+    this.offs.push(() => r.off(ev, fn));
+  }
+
+  async enter() {
+    const pres = this.ref.child('presence/' + me.uid);
+    await this.ref.child('members/' + me.uid).set({ name: me.name, avatar: me.avatar, t: firebase.database.ServerValue.TIMESTAMP });
+    await pres.onDisconnect().set(false);
+    await pres.set(true);
+    // اگر اتصال قطع و وصل شد، حضور دوباره ثبت شود
+    const conn = db.ref('.info/connected');
+    const onConn = s => { if (s.val()) { pres.onDisconnect().set(false); pres.set(true); } };
+    conn.on('value', onConn); this.offs.push(() => conn.off('value', onConn));
+    await db.ref('users/' + me.uid + '/room').set(this.code);
+
+    this.listen('meta', s => { this.meta = s.val(); this.hostCheck(); this.render(); });
+    this.listen('seats', s => { this.seats = seatsArr(s.val()); this.syncRunnerSeats(); this.render(); });
+    this.listen('presence', s => { this.presence = s.val() || {}; this.syncPresence(); this.render(); });
+    this.listen('pub', s => { this.pub = s.val(); this.afterPub(); this.render(); });
+    this.listen('hands/' + me.uid, s => { this.hand = s.val() || []; this.render(); });
+    const chat = this.ref.child('chat').limitToLast(50);
+    const onChat = s => {
+      const m = s.val(); if (!m) return;
+      m.seat = this.seats.findIndex(x => x && x.uid === m.uid);
+      if (this.chatReady) emit('chat', m); else this.chatBuf.push(m);
+    };
+    this.chatBuf = [];
+    chat.on('child_added', onChat); this.offs.push(() => chat.off('child_added', onChat));
+    await chat.once('value');
+    this.chatReady = true; emit('chat_history', this.chatBuf);
+  }
+
+  render() { if (room === this) emit('state', this.view()); }
+  view() {
+    const you = this.you();
+    return baseView(this, {
+      seats: this.seats.map((s, i) => s && {
+        kind: s.kind, name: s.name, avatar: s.avatar, seat: i,
+        connected: s.kind === 'bot' ? true : this.presence[s.uid] === true,
+        isHost: s.kind === 'human' && this.meta && s.uid === this.meta.host, autoplay: !!s.autoplay,
+      }),
+      spectators: Object.keys(this.presence).filter(u => this.presence[u] && !this.seats.some(s => s && s.uid === u)).length,
+      deadline: this.pub ? this.pub.deadline : null,
+      game_state: this.status === 'waiting' ? null : gameState(this.pub, this.hand, you),
+    });
+  }
+
+  // ---- کارهای بازیکن ----
+  async takeSeat(seat) {
+    const i = this.you();
+    const r = await this.ref.child('seats/' + seat).transaction(cur => {
+      if (cur && !(this.status !== 'waiting' && cur.vacated)) return; // پر است
+      return { kind: 'human', uid: me.uid, name: me.name, avatar: me.avatar };
+    });
+    if (!r.committed) throw err('seat_taken');
+    this.seats[seat] = r.snapshot.val();
+    if (i >= 0 && i !== seat) { await this.ref.child('seats/' + i).remove(); this.seats[i] = null; }
+  }
+  async autoSeat() {
+    if (this.you() >= 0) return;
+    const order = this.status === 'waiting' ? [0, 1, 2, 3].filter(i => !this.seats[i]) : [0, 1, 2, 3].filter(i => this.seats[i] && this.seats[i].vacated);
+    for (const i of order) { try { await this.takeSeat(i); return; } catch (e) { /* بعدی */ } }
+  }
+  async act(type, data) {
+    if (this.you() < 0) throw err('no_seat');
+    if (type === 'play') { const g = gameState(this.pub, this.hand, this.you()); if (!g.legal.includes(data.card)) throw err('illegal_card'); }
+    await this.ref.child('actions').push({ uid: me.uid, type, data: data || {}, t: firebase.database.ServerValue.TIMESTAMP });
+  }
+  async leave() {
+    const i = this.you();
+    try {
+      if (i >= 0) {
+        if (this.status === 'waiting') await this.ref.child('seats/' + i).remove();
+        else await this.ref.child('seats/' + i).set(Object.assign(botSeat(this.seats), { vacated: true }));
+      }
+      if (this.isHost()) {
+        const next = this.seats.find(s => s && s.kind === 'human' && s.uid !== me.uid && this.presence[s.uid]);
+        if (next) await this.ref.child('meta/host').set(next.uid);
+      }
+      await this.ref.child('members/' + me.uid).remove();
+      await this.ref.child('presence/' + me.uid).onDisconnect().cancel();
+      await this.ref.child('presence/' + me.uid).remove();
+      await db.ref('users/' + me.uid + '/room').remove();
+    } catch (e) { console.warn(e); }
+    this.close();
+  }
+  close() { this.offs.forEach(f => f()); this.offs = []; if (this.runner) this.runner.stop(); this.runner = null; clearTimeout(this.hostWatch); }
+
+  // ---- ثبت نتیجه ----
+  afterPub() {
+    const p = this.pub; if (!p) return;
+    const you = this.you(); if (you < 0) return;
+    if (p.lastHand && p.handNo !== this.lastHandNo && p.phase !== 'play') {
+      this.lastHandNo = p.handNo;
+      if (p.lastHand.winTeam === you % 2 && p.lastHand.kind !== 'normal') this.kots++;
+    }
+    const mid = this.meta && this.meta.matchId;
+    if (p.phase === 'match_over' && mid && !this.recorded.has(mid)) {
+      this.recorded.add(mid);
+      const info = matchInfo(p, this.seats, you); info.mode = 'online'; info.kots = this.kots; info.room = this.code;
+      recordMatch(mid, info).catch(console.error);
+      this.kots = 0;
+    }
+  }
+
+  // ===== وظایف میزبان =====
+  hostCheck() {
+    if (!this.meta) return;
+    if (this.isHost()) this.becomeHostIfNeeded();
+    else if (this.runner) { this.runner.stop(); this.runner = null; this.stopActions(); }
+    this.watchHost();
+  }
+  // اگر میزبان قطع شد، اولین بازیکنِ وصل جای او را می‌گیرد
+  watchHost() {
+    clearTimeout(this.hostWatch);
+    if (!this.meta || this.isHost() || this.you() < 0) return;
+    if (this.presence[this.meta.host] === true) return;
+    this.hostWatch = setTimeout(async () => {
+      if (!this.meta || this.presence[this.meta.host] === true || this.isHost()) return;
+      const first = this.seats.find(s => s && s.kind === 'human' && this.presence[s.uid] === true);
+      if (first && first.uid === me.uid) {
+        try { await this.ref.child('meta/host').set(me.uid); } catch (e) { console.warn('host claim', e.message); }
+      }
+    }, 6000);
+  }
+  async becomeHostIfNeeded() {
+    if (this.status === 'playing' && !this.runner && !this.restoring) {
+      this.restoring = true;
+      try {
+        const sec = (await this.ref.child('secret').once('value')).val();
+        if (!this.isHost() || this.runner) return;
+        this.makeRunner();
+        if (sec && sec.engine) {
+          (sec.seatState || []).forEach((st, i) => { if (st && this.runner.seats[i]) Object.assign(this.runner.seats[i], st); });
+          this.runner.restore(sec.engine, sec.deadline);
+        } else this.runner.start();
+        this.startActions();
+      } finally { this.restoring = false; }
+    }
+    this.updateLobby();
+  }
+  makeRunner() {
+    const seats = this.seats.map(s => s ? Object.assign({}, s, { connected: s.kind === 'bot' || this.presence[s.uid] === true }) : botSeat(this.seats));
+    this.runner = new Runner({ seats, target: this.target, now: serverNow, onChange: () => this.publish() });
+  }
+  syncRunnerSeats() {
+    if (!this.runner) return;
+    let changed = false;
+    this.seats.forEach((s, i) => {
+      const r = this.runner.seats[i]; if (!s || !r) return;
+      if (r.kind !== s.kind || r.uid !== s.uid || r.name !== s.name) {
+        Object.assign(r, { kind: s.kind, uid: s.uid, name: s.name, avatar: s.avatar, connected: s.kind === 'bot' || this.presence[s.uid] === true, autoplay: false, missed: 0 });
+        changed = true;
+      }
+    });
+    if (changed) this.runner.changed(true);
+  }
+  syncPresence() {
+    this.watchHost();
+    if (!this.runner) return;
+    this.runner.seats.forEach((s, i) => { if (s.kind === 'human') this.runner.setConnected(i, this.presence[s.uid] === true); });
+  }
+  startActions() {
+    this.stopActions();
+    const ref = this.ref.child('actions');
+    const fn = s => {
+      const a = s.val(); s.ref.remove();
+      if (!a || !this.runner) return;
+      try { this.runner.act(this.runner.seatOfUid(a.uid), a.type, a.data || {}); }
+      catch (e) { this.ref.child('errors/' + a.uid).set({ code: e.message, t: Date.now() }); }
+    };
+    ref.on('child_added', fn);
+    this.actOff = () => ref.off('child_added', fn);
+  }
+  stopActions() { if (this.actOff) this.actOff(); this.actOff = null; }
+
+  publish() {
+    if (!this.runner || !this.isHost()) return;
+    const r = this.runner;
+    const pub = r.publicView();
+    pub.target = r.target;
+    const up = { pub, secret: { engine: JSON.parse(JSON.stringify(r.engine.toJSON())), deadline: r.deadline, seatState: r.seats.map(s => ({ autoplay: !!s.autoplay, missed: s.missed || 0 })) } };
+    r.seats.forEach((s, i) => {
+      if (s.kind === 'human' && s.uid) up['hands/' + s.uid] = r.handOf(i);
+      // نشان «بازی خودکار» در جایگاه‌ها
+      if (this.seats[i] && !!this.seats[i].autoplay !== !!s.autoplay) up['seats/' + i + '/autoplay'] = !!s.autoplay;
+    });
+    if (pub.phase === 'match_over') up['meta/status'] = 'finished';
+    this.ref.update(up).catch(e => console.warn('publish', e.message));
+  }
+
+  updateLobby() {
+    if (!this.isHost()) return;
+    const l = db.ref('lobby/' + this.code);
+    if (this.isPublic && this.status === 'waiting' && this.seats.some(s => !s)) {
+      l.set({ names: this.seats.filter(s => s && s.kind === 'human').map(s => s.name), free: this.seats.filter(s => !s).length, t: firebase.database.ServerValue.TIMESTAMP });
+      l.onDisconnect().remove();
+    } else l.remove();
+  }
+
+  // ---- فرمان‌های میزبان ----
+  async startGame() {
+    if (!this.isHost()) throw err('not_host');
+    if (this.status === 'playing') throw err('already');
+    const seats = this.seats.slice();
+    const up = {};
+    for (let i = 0; i < 4; i++) if (!seats[i] || seats[i].vacated) { seats[i] = botSeat(seats); up['seats/' + i] = seats[i]; }
+    for (let i = 0; i < 4; i++) if (seats[i].kind === 'human') up['seats/' + i + '/autoplay'] = false;
+    Object.assign(up, { 'meta/status': 'playing', 'meta/matchId': newId(), secret: null, pub: null, actions: null, errors: null });
+    if (this.runner) { this.runner.stop(); this.runner = null; }
+    this.kots = 0; this.lastHandNo = 0;
+    await this.ref.update(up);
+    db.ref('lobby/' + this.code).remove();
+    this.ref.child('chat').push({ sys: true, key: 'game_started', t: firebase.database.ServerValue.TIMESTAMP });
+  }
+}
+
+// ---------- ساخت و پیوستن ----------
+async function createRoomCode(opts) {
+  for (let k = 0; k < 8; k++) {
+    const code = Array.from({ length: 5 }, () => CODE_CHARS[rnd(CODE_CHARS.length)]).join('');
+    const r = await db.ref('rooms/' + code + '/meta').transaction(cur => cur ? undefined : {
+      host: me.uid, status: 'waiting', target: opts.target, isPublic: !!opts.isPublic, createdAt: firebase.database.ServerValue.TIMESTAMP,
+    });
+    if (r.committed) return code;
+  }
+  throw err('try_again');
+}
+async function openRoom(code) {
+  if (room) { await room.leave(); room = null; }
+  const meta = (await db.ref('rooms/' + code + '/meta').once('value')).val();
+  if (!meta) throw err('room_not_found');
+  const r = new OnlineRoom(code);
+  room = r;
+  await r.enter();
+  // صبر برای رسیدن جایگاه‌ها
+  await r.ref.child('seats').once('value').then(s => { r.seats = seatsArr(s.val()); });
+  await r.autoSeat();
+  r.render();
+  return r;
+}
+const needOnline = () => { if (!db) throw err('offline'); if (me.guest) throw err('login_required'); };
+
+// ---------- فرمان‌ها ----------
+const handlers = {
+  async profile({ name, avatar }) {
+    if (name !== undefined) me.name = clean(name) || me.name;
+    if (AVATARS.includes(avatar)) me.avatar = avatar;
+    if (me.guest) saveGuest();
+    else await db.ref('users/' + me.uid).update({ name: me.name, avatar: me.avatar });
+    if (room instanceof OnlineRoom) {
+      const i = room.you();
+      if (i >= 0) await room.ref.child('seats/' + i).update({ name: me.name, avatar: me.avatar });
+    }
+    emit('profile', profileView());
+    return profileView();
+  },
+  async create_room({ solo, isPublic, target }) {
+    target = [3, 5, 7, 10].includes(+target) ? +target : 7;
+    if (solo) {
+      if (room) { await room.leave(); }
+      room = new SoloRoom(target); room.start();
+      return { code: 'SOLO' };
+    }
+    needOnline();
+    const code = await createRoomCode({ target, isPublic });
+    await openRoom(code);
+    return { code };
+  },
+  async join_room({ code }) { needOnline(); code = clean(code, 8).toUpperCase(); await openRoom(code); return { code }; },
+  async quick_match() {
+    needOnline();
+    const list = (await db.ref('lobby').orderByChild('t').limitToLast(20).once('value')).val() || {};
+    for (const code of Object.keys(list).reverse()) {
+      try { const r = await openRoom(code); if (r.you() >= 0) return { code }; } catch (e) { /* بعدی */ }
+    }
+    return handlers.create_room({ isPublic: true, target: 7 });
+  },
+  async public_rooms() {
+    if (!db || me.guest) return { rooms: [] };
+    const list = (await db.ref('lobby').orderByChild('t').limitToLast(20).once('value')).val() || {};
+    return { rooms: Object.keys(list).map(code => ({ code, players: list[code].names || [], free: list[code].free || 0 })) };
+  },
+  async leave_room() { if (room) { const r = room; room = null; await r.leave(); } return {}; },
+  async take_seat({ seat }) { if (!(room instanceof OnlineRoom) || room.status !== 'waiting') throw err('bad_state'); await room.takeSeat(+seat); return {}; },
+  async add_bot({ seat }) {
+    if (!(room instanceof OnlineRoom) || !room.isHost()) throw err('not_host');
+    const r = await room.ref.child('seats/' + seat).transaction(cur => cur ? undefined : botSeat(room.seats));
+    if (!r.committed) throw err('seat_taken');
+    return {};
+  },
+  async clear_seat({ seat }) {
+    if (!(room instanceof OnlineRoom) || !room.isHost()) throw err('not_host');
+    const s = room.seats[+seat]; if (s && s.uid === me.uid) throw err('self');
+    await room.ref.child('seats/' + seat).remove(); return {};
+  },
+  async settings({ target, isPublic }) {
+    if (!(room instanceof OnlineRoom) || !room.isHost()) throw err('not_host');
+    const up = {};
+    if ([3, 5, 7, 10].includes(+target)) up.target = +target;
+    if (typeof isPublic === 'boolean') up.isPublic = isPublic;
+    await room.ref.child('meta').update(up);
+    setTimeout(() => room && room.updateLobby && room.updateLobby(), 300);
+    return {};
+  },
+  async start() {
+    if (room instanceof SoloRoom) { room.start(); return {}; }
+    if (!room) throw err('no_room');
+    await room.startGame(); return {};
+  },
+  async back_to_lobby() {
+    if (!(room instanceof OnlineRoom) || !room.isHost()) throw err('not_host');
+    await room.ref.update({ 'meta/status': 'waiting', pub: null, secret: null });
+    setTimeout(() => room && room.updateLobby && room.updateLobby(), 300);
+    return {};
+  },
+  async choose_trump({ suit }) { if (!room) throw err('no_room'); await room.act('choose_trump', { suit }); return {}; },
+  async play({ card }) { if (!room) throw err('no_room'); await room.act('play', { card }); return {}; },
+  async autoplay({ value }) { if (!room) throw err('no_room'); await room.act('autoplay', { value: !!value }); return {}; },
+  async chat({ text, emote }) {
+    if (!room) throw err('no_room');
+    const now = Date.now(); if (now - (handlers._lastChat || 0) < 700) throw err('slow'); handlers._lastChat = now;
+    const m = { uid: me.uid || 'me', name: me.name, avatar: me.avatar };
+    if (emote) m.emote = clean(emote, 8); else m.text = clean(text, 200);
+    if (!m.text && !m.emote) throw err('empty');
+    if (room instanceof SoloRoom) { m.seat = 0; m.t = now; emit('chat', m); return {}; }
+    m.t = firebase.database.ServerValue.TIMESTAMP;
+    await room.ref.child('chat').push(m); return {};
+  },
+
+  // ---- حساب کاربری ----
+  async register({ name, email, password }) {
+    if (!auth) throw err('offline');
+    name = clean(name);
+    if (!name) throw err('name_required');
+    const cred = await auth.createUserWithEmailAndPassword(String(email).trim(), String(password));
+    await cred.user.updateProfile({ displayName: name });
+    await db.ref('users/' + cred.user.uid).update({ name, avatar: me.avatar, createdAt: firebase.database.ServerValue.TIMESTAMP, stats: { played: 0, won: 0, lost: 0, kots: 0, points: 0 } });
+    return {};
+  },
+  async login({ email, password }) { if (!auth) throw err('offline'); await auth.signInWithEmailAndPassword(String(email).trim(), String(password)); return {}; },
+  async google() {
+    if (!auth) throw err('offline');
+    const p = new firebase.auth.GoogleAuthProvider();
+    try { await auth.signInWithPopup(p); }
+    catch (e) { if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') await auth.signInWithRedirect(p); else throw e; }
+    return {};
+  },
+  async reset_password({ email }) { if (!auth) throw err('offline'); await auth.sendPasswordResetEmail(String(email).trim()); return {}; },
+  async logout() { if (room) await handlers.leave_room(); if (auth) await auth.signOut(); return {}; },
+  async guest() { me.guest = true; me.uid = null; guestProfile(); emit('ready', profileView()); return {}; },
+
+  async leaderboard() {
+    if (!db || me.guest) return { list: [] };
+    const v = (await db.ref('users').orderByChild('stats/points').limitToLast(20).once('value')).val() || {};
+    const list = Object.keys(v).map(uid => ({ uid, name: v[uid].name, avatar: v[uid].avatar, stats: v[uid].stats || {} }))
+      .sort((a, b) => (b.stats.points || 0) - (a.stats.points || 0));
+    return { list };
+  },
+  async history() {
+    if (!db || me.guest) return { list: [] };
+    const v = (await db.ref('history/' + me.uid).orderByChild('at').limitToLast(20).once('value')).val() || {};
+    return { list: Object.values(v).sort((a, b) => (b.at || 0) - (a.at || 0)) };
+  },
+};
+
+
+async function call(ev, data) {
+  try {
+    if (!handlers[ev]) throw err('unknown');
+    const r = await handlers[ev](data || {});
+    return Object.assign({ ok: true }, r);
+  } catch (e) {
+    const code = e.code || e.message || 'error';
+    return { ok: false, error: String(code).replace(/^auth\//, 'auth_').replace(/-/g, '_') };
+  }
+}
+
+// ---------- راه‌اندازی ----------
+function boot() {
+  guestProfile();
+  if (!hasFirebase()) { emit('ready', profileView()); return; }
+  try { initFirebase(); } catch (e) { console.error(e); emit('ready', profileView()); return; }
+  auth.onAuthStateChanged(async user => {
+    if (room instanceof OnlineRoom) { const r = room; room = null; r.close(); }
+    if (!user) { me.uid = null; me.guest = true; me.stats = null; emit('signed_out', profileView()); return; }
+    try {
+      const u = await loadUser(user);
+      emit('ready', profileView());
+      // برگشت خودکار به اتاقی که در آن بودیم
+      const params = new URLSearchParams(location.search);
+      const invite = params.get('room');
+      if (invite) { history.replaceState(null, '', location.pathname); await openRoom(invite.toUpperCase()); }
+      else if (u.room) { try { await openRoom(u.room); } catch (e) { db.ref('users/' + me.uid + '/room').remove(); } }
+    } catch (e) { console.error(e); emit('error', { error: e.code || e.message }); }
+  });
+}
+
+window.Platform = {
+  call, on: (ev, f) => { (listeners[ev] = listeners[ev] || []).push(f); }, boot, me: profileView, AVATARS,
+  hasOnline: hasFirebase,
+};
+})();

@@ -1,0 +1,77 @@
+{
+  "rules": {
+    "users": {
+      ".read": "auth != null",
+      ".indexOn": ["stats/points"],
+      "$uid": {
+        ".write": "auth != null && auth.uid == $uid",
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18" }
+      }
+    },
+    "history": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid",
+        ".indexOn": ["at"]
+      }
+    },
+    "lobby": {
+      ".read": "auth != null",
+      ".indexOn": ["t"],
+      "$code": { ".write": "auth != null" }
+    },
+    "rooms": {
+      "$code": {
+        "meta": {
+          ".read": "auth != null",
+          ".write": "auth != null && (!data.exists() || data.child('host').val() == auth.uid)",
+          "host": {
+            ".write": "auth != null && newData.val() == auth.uid && data.parent().parent().child('members/' + auth.uid).exists() && (data.val() == auth.uid || data.parent().parent().child('presence/' + data.val()).val() != true)"
+          }
+        },
+        "seats": {
+          ".read": "auth != null",
+          ".write": "auth != null && data.parent().child('members/' + auth.uid).exists()"
+        },
+        "members": {
+          ".read": "auth != null",
+          "$uid": { ".write": "auth != null && auth.uid == $uid" }
+        },
+        "presence": {
+          ".read": "auth != null",
+          "$uid": { ".write": "auth != null && auth.uid == $uid" }
+        },
+        "pub": {
+          ".read": "auth != null",
+          ".write": "auth != null && data.parent().child('meta/host').val() == auth.uid"
+        },
+        "hands": {
+          ".write": "auth != null && data.parent().child('meta/host').val() == auth.uid",
+          "$uid": { ".read": "auth != null && auth.uid == $uid" }
+        },
+        "secret": {
+          ".read": "auth != null && data.parent().child('meta/host').val() == auth.uid",
+          ".write": "auth != null && data.parent().child('meta/host').val() == auth.uid"
+        },
+        "actions": {
+          ".read": "auth != null && data.parent().child('meta/host').val() == auth.uid",
+          ".write": "auth != null && data.parent().child('meta/host').val() == auth.uid",
+          "$id": {
+            ".write": "auth != null && (newData.child('uid').val() == auth.uid || data.parent().parent().child('meta/host').val() == auth.uid)"
+          }
+        },
+        "errors": {
+          ".write": "auth != null && data.parent().child('meta/host').val() == auth.uid",
+          "$uid": { ".read": "auth != null && auth.uid == $uid" }
+        },
+        "chat": {
+          ".read": "auth != null",
+          "$id": {
+            ".write": "auth != null && !data.exists() && data.parent().parent().child('members/' + auth.uid).exists()",
+            "text": { ".validate": "newData.isString() && newData.val().length <= 200" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#16233f">
+<title>دورهمی — حکم آنلاین</title>
+<meta name="description" content="حکم آنلاین با دوستان یا ربات‌ها">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== خانه ===== -->
+  <section id="home" class="screen">
+    <header class="home-top">
+      <h1 class="brand" data-t="brand">دورهمی</h1>
+      <div class="top-actions">
+        <button class="icon-btn" id="langBtn" aria-label="Language">EN</button>
+        <button class="icon-btn" id="soundBtn" aria-label="Sound">🔊</button>
+      </div>
+    </header>
+
+    <div class="profile">
+      <button class="avatar-btn" id="avatarBtn" aria-label="Avatar">🦁</button>
+      <label class="name-field">
+        <span data-t="your_name">اسم شما</span>
+        <input id="nameInput" maxlength="18" autocomplete="nickname">
+      </label>
+    </div>
+    <div class="avatar-picker hidden" id="avatarPicker"></div>
+    <div class="account-row" id="accountRow"></div>
+
+    <div class="hero-game">
+      <div class="hero-art" aria-hidden="true">
+        <div class="fan">
+          <div class="card big s-H"><b>A</b><i>♥</i></div>
+          <div class="card big s-S"><b>K</b><i>♠</i></div>
+          <div class="card big s-D"><b>Q</b><i>♦</i></div>
+          <div class="card big s-C"><b>J</b><i>♣</i></div>
+        </div>
+      </div>
+      <div class="hero-body">
+        <h2 data-t="hokm">حکم</h2>
+        <p class="muted" data-t="hokm_desc">چهار نفره، دو تیم. اولین تیمی که ۷ دست ببرد، برنده‌ی دور است.</p>
+        <div class="hero-actions">
+          <button class="btn primary" id="soloBtn" data-t="play_bots">بازی با ربات‌ها</button>
+          <button class="btn" id="createBtn" data-t="create_room">ساخت اتاق با دوستان</button>
+          <button class="btn" id="quickBtn" data-t="quick_match">بازی آنلاین سریع</button>
+        </div>
+        <form class="join-row" id="joinForm">
+          <input id="codeInput" maxlength="5" autocomplete="off" autocapitalize="characters" data-tp="room_code" placeholder="کد اتاق">
+          <button class="btn" data-t="join">ورود</button>
+        </form>
+        <div class="public-rooms" id="publicRooms"></div>
+      </div>
+    </div>
+
+    <h3 class="section-title" data-t="more_games">بازی‌های بعدی</h3>
+    <div class="catalog" id="catalog"></div>
+    <footer class="foot muted" data-t="footer">دورهمی · نسخه‌ی ۱</footer>
+  </section>
+
+  <!-- ===== اتاق انتظار ===== -->
+  <section id="room" class="screen hidden">
+    <header class="bar">
+      <button class="icon-btn" id="roomLeave" aria-label="Leave">✕</button>
+      <h2 data-t="waiting_room">اتاق انتظار</h2>
+      <span></span>
+    </header>
+    <div class="invite">
+      <div class="muted" data-t="room_code_label">کد اتاق</div>
+      <div class="code" id="roomCode">-----</div>
+      <div class="invite-actions">
+        <button class="btn small" id="copyLink" data-t="copy_link">کپی لینک دعوت</button>
+        <a class="btn small" id="waLink" target="_blank" rel="noopener">WhatsApp</a>
+      </div>
+    </div>
+    <div class="mini-table" id="seatGrid"></div>
+    <div class="room-settings" id="roomSettings"></div>
+    <button class="btn primary wide" id="startBtn" data-t="start">شروع بازی</button>
+    <p class="muted center" id="startHint" data-t="start_hint">جاهای خالی با ربات پر می‌شوند.</p>
+  </section>
+
+  <!-- ===== میز بازی ===== -->
+  <section id="game" class="screen hidden">
+    <header class="game-bar">
+      <button class="icon-btn" id="menuBtn" aria-label="Menu">☰</button>
+      <div class="scoreboard" id="scoreboard"></div>
+      <button class="icon-btn chat-btn" id="chatBtn" aria-label="Chat">💬<span class="badge hidden" id="chatBadge"></span></button>
+    </header>
+    <div class="table-wrap">
+      <div class="felt" id="felt">
+        <div class="seat rel-2" id="seat2"></div>
+        <div class="seat rel-1" id="seat1"></div>
+        <div class="seat rel-3" id="seat3"></div>
+        <div class="table-center" id="center">
+          <div class="trump-medal hidden" id="trumpMedal"></div>
+          <div class="trick" id="trick"></div>
+          <div class="center-msg" id="centerMsg"></div>
+        </div>
+      </div>
+    </div>
+    <div class="me-row">
+      <div class="seat rel-0" id="seat0"></div>
+      <div class="emotes" id="emotes"></div>
+    </div>
+    <div class="hand" id="hand"></div>
+  </section>
+
+  <!-- ===== ورود و ثبت‌نام ===== -->
+  <div class="overlay hidden" id="auth">
+    <div class="sheet auth-sheet">
+      <h3 data-t="login_title">ورود به دورهمی</h3>
+      <p class="muted" data-t="login_sub"></p>
+      <div class="seg tabs" id="authTabs"><button data-mode="login" class="on" data-t="tab_login">ورود</button><button data-mode="register" data-t="tab_register">ثبت‌نام</button></div>
+      <form id="authForm" class="auth-form">
+        <label id="regNameRow" class="hidden"><span data-t="display_name">اسم نمایشی</span><input id="authName" maxlength="18" autocomplete="nickname"></label>
+        <label><span data-t="email">ایمیل</span><input id="authEmail" type="email" autocomplete="email" dir="ltr" required></label>
+        <label><span data-t="password">رمز عبور</span><input id="authPass" type="password" minlength="6" dir="ltr" required></label>
+        <p class="auth-err" id="authErr" role="alert"></p>
+        <button class="btn primary wide" id="authSubmit" data-t="do_login">ورود</button>
+      </form>
+      <button class="btn wide google" id="googleBtn"><span aria-hidden="true">G</span> <span data-t="with_google">ورود با Google</span></button>
+      <div class="auth-links"><button class="link" id="forgotBtn" data-t="forgot">رمز را فراموش کردم</button><button class="link" id="guestBtn" data-t="as_guest">بدون حساب</button></div>
+    </div>
+  </div>
+
+  <!-- ===== لایه‌ها ===== -->
+  <div class="overlay hidden" id="overlay"><div class="sheet" id="sheet"></div></div>
+  <aside class="drawer hidden" id="chatDrawer">
+    <header class="bar"><h3 data-t="chat">گفتگو</h3><button class="icon-btn" id="chatClose">✕</button></header>
+    <div class="chat-log" id="chatLog"></div>
+    <form class="chat-form" id="chatForm"><input id="chatInput" maxlength="200" autocomplete="off"><button class="btn small" data-t="send">بفرست</button></form>
+  </aside>
+  <div class="toast hidden" id="toast" role="status"></div>
+  <div class="conn hidden" id="conn" data-t="reconnecting">در حال اتصال دوباره…</div>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/bot.js"></script>
+<script src="js/runner.js"></script>
+<script src="js/platform.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
