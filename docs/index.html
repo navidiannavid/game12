@@ -17,26 +17,23 @@
 <body>
 <div id="app">
 
-  <!-- ===== خانه ===== -->
+  <!-- ===== لابی ===== -->
   <section id="home" class="screen">
-    <header class="home-top">
+    <header class="lobby-top">
       <h1 class="brand" data-t="brand">دورهمی</h1>
       <div class="top-actions">
+        <button class="chips-pill" id="chipsBtn" aria-label="Chips"><span class="chip-ic big"></span><b id="chipsVal" dir="ltr">0</b><span class="plus hidden" id="bonusDot">+</span></button>
         <button class="icon-btn" id="langBtn" aria-label="Language">EN</button>
         <button class="icon-btn" id="soundBtn" aria-label="Sound">🔊</button>
+        <button class="me-btn" id="avatarBtn" aria-label="My account">🦁</button>
       </div>
     </header>
 
-    <div class="profile">
-      <button class="avatar-btn" id="avatarBtn" aria-label="Avatar">🦁</button>
-      <label class="name-field">
-        <span data-t="your_name">اسم شما</span>
-        <input id="nameInput" maxlength="18" autocomplete="nickname">
-      </label>
+    <div class="guest-banner hidden" id="guestBanner">
+      <span data-t="guest_banner">با یک حساب، ژتون‌ها و امتیازهایت ذخیره می‌شود و می‌توانی با دوستانت آنلاین بازی کنی.</span>
+      <button class="btn small primary" id="loginBtn" data-t="login_btn">ورود / ثبت‌نام</button>
     </div>
-    <div class="avatar-picker hidden" id="avatarPicker"></div>
-    <input type="file" id="photoInput" accept="image/*" hidden>
-    <div class="account-row" id="accountRow"></div>
+    <div class="hello" id="hello"></div>
 
     <div class="hero-game">
       <div class="game-pick" id="gamePick" role="tablist"></div>
@@ -51,22 +48,35 @@
       <div class="hero-body">
         <h2 id="heroTitle">حکم</h2>
         <p class="muted" id="heroDesc"></p>
+        <div class="stakes-pick hidden" id="stakesPick" role="radiogroup"></div>
         <div class="hero-actions">
           <button class="btn primary" id="soloBtn" data-t="play_bots">بازی با ربات‌ها</button>
-          <button class="btn" id="createBtn" data-t="create_room">ساخت اتاق با دوستان</button>
+          <button class="btn" id="createBtn" data-t="create_room">ساخت میز با دوستان</button>
           <button class="btn" id="quickBtn" data-t="quick_match">بازی آنلاین سریع</button>
         </div>
         <form class="join-row" id="joinForm">
-          <input id="codeInput" maxlength="5" autocomplete="off" autocapitalize="characters" data-tp="room_code" placeholder="کد اتاق">
+          <input id="codeInput" maxlength="5" autocomplete="off" autocapitalize="characters" data-tp="room_code" placeholder="کد میز">
           <button class="btn" data-t="join">ورود</button>
         </form>
-        <div class="public-rooms" id="publicRooms"></div>
       </div>
     </div>
 
+    <section class="lobby-sec">
+      <div class="sec-h"><h3 data-t="open_tables">میزهای باز</h3><button class="icon-btn sm" id="tablesRefresh" aria-label="Refresh">↻</button></div>
+      <div class="tables" id="publicRooms"></div>
+    </section>
+
+    <section class="lobby-sec" id="friendsSec">
+      <div class="sec-h"><h3 data-t="friends">دوستان</h3><button class="btn small" id="addFriendBtn" data-t="add_friend_btn">+ افزودن دوست</button></div>
+      <div class="friends-list" id="lobbyFriends"></div>
+    </section>
+
+    <div class="lobby-links" id="lobbyLinks"></div>
+
     <h3 class="section-title" data-t="more_games">بازی‌های بعدی</h3>
     <div class="catalog" id="catalog"></div>
-    <footer class="foot muted" data-t="footer">دورهمی · نسخه‌ی ۱</footer>
+    <footer class="foot muted" data-t="footer">دورهمی</footer>
+    <input type="file" id="photoInput" accept="image/*" hidden>
   </section>
 
   <!-- ===== اتاق انتظار ===== -->
@@ -124,12 +134,13 @@
       <h3 data-t="login_title">ورود به دورهمی</h3>
       <p class="muted" data-t="login_sub"></p>
       <div class="seg tabs" id="authTabs"><button data-mode="login" class="on" data-t="tab_login">ورود</button><button data-mode="register" data-t="tab_register">ثبت‌نام</button></div>
-      <form id="authForm" class="auth-form">
-        <label id="regNameRow" class="hidden"><span data-t="display_name">اسم نمایشی</span><input id="authName" maxlength="18" autocomplete="nickname"></label>
-        <label><span data-t="email">ایمیل</span><input id="authEmail" type="email" autocomplete="email" dir="ltr" required></label>
-        <label><span data-t="password">رمز عبور</span><input id="authPass" type="password" minlength="6" dir="ltr" required></label>
+      <form id="authForm" class="auth-form" method="post" action="#">
+        <label id="regNameRow" class="hidden"><span data-t="display_name">اسم نمایشی</span><input id="authName" name="nickname" maxlength="18" autocomplete="nickname"></label>
+        <label><span data-t="email">ایمیل</span><input id="authEmail" name="email" type="email" autocomplete="username email" dir="ltr" required></label>
+        <label><span data-t="password">رمز عبور</span><input id="authPass" name="password" type="password" minlength="6" dir="ltr" autocomplete="current-password" required></label>
         <p class="auth-err" id="authErr" role="alert"></p>
-        <button class="btn primary wide" id="authSubmit" data-t="do_login">ورود</button>
+        <button class="btn primary wide" id="authSubmit" type="submit" data-t="do_login">ورود</button>
+        <p class="muted small center" data-t="stay_signed">روی این دستگاه وارد می‌مانی؛ مرورگر هم می‌تواند ایمیل و رمز را ذخیره کند.</p>
       </form>
       <button class="btn wide google" id="googleBtn"><span aria-hidden="true">G</span> <span data-t="with_google">ورود با Google</span></button>
       <div class="auth-links"><button class="link" id="forgotBtn" data-t="forgot">رمز را فراموش کردم</button><button class="link" id="guestBtn" data-t="as_guest">بدون حساب</button></div>

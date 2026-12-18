@@ -30,14 +30,25 @@ const TXT = {
     cats: { high: 'High card', pair: 'One pair', two_pair: 'Two pair', trips: 'Three of a kind', straight: 'Straight', flush: 'Flush', full_house: 'Full house', quads: 'Four of a kind', straight_flush: 'Straight flush', royal: 'Royal flush' },
   },
 };
-const T = (k, p = {}) => { let s = (TXT[S.lang] || TXT.fa)[k] ?? TXT.fa[k] ?? k; for (const [a, b] of Object.entries(p)) s = s.replace('{' + a + '}', b); return s; };
+const T = (k, p = {}) => { let s = TXT.en[k] ?? k; for (const [a, b] of Object.entries(p)) s = s.replace('{' + a + '}', b); return s; };
 const catName = (cat, cards) => {
-  const c = (TXT[S.lang] || TXT.fa).cats;
+  const c = TXT.en.cats;
   if (cat === 'straight_flush' && cards && cards.some(id => /14$/.test(id)) && cards.some(id => /13$/.test(id))) return c.royal;
   return c[cat] || cat;
 };
 const fmt = n => Number(n || 0).toLocaleString('en-US');
 const chip = n => `<span class="chip-ic" aria-hidden="true"></span>${fmt(n)}`;
+// ستون ژتون‌های رنگی بر اساس مقدار (مثل ژتون‌های واقعی کازینو)
+const DENOMS = [[10000, 'c10k'], [1000, 'c1k'], [500, 'c500'], [100, 'c100'], [25, 'c25'], [5, 'c5'], [1, 'c1']];
+function chipStack(amount, max = 7) {
+  let left = Math.max(0, Math.round(amount)), discs = [];
+  for (const [v, cls] of DENOMS) { let n = Math.floor(left / v); left -= n * v; while (n-- > 0 && discs.length < 40) discs.push(cls); }
+  // ستون‌های کوتاه: حداکثر چند ژتون در هر ستون، حداکثر ۳ ستون
+  const cols = [];
+  for (const d of discs) { let c = cols[cols.length - 1]; if (!c || c.length >= max || c[0] !== d && c.length >= 3) { if (cols.length >= 3) { cols[cols.length - 1].push(d); continue; } c = []; cols.push(c); } c.push(d); }
+  return `<span class="chips">${cols.map(c => `<span class="col">${c.slice(0, max).map((d, i) => `<i class="disc ${d}" style="--i:${i}"></i>`).join('')}</span>`).join('')}</span>`;
+}
+const betHTML = (n, cls = '') => `<span class="betbox ${cls}">${chipStack(n)}<b>${fmt(n)}</b></span>`;
 const E = window.PokerEngine;
 
 let pre = null;      // پیش‌حرکت: checkfold | callany | check
@@ -92,7 +103,7 @@ function seatHTML(st, g, i) {
     ${lastTxt ? `<span class="pk-last t-${last.type}">${esc(lastTxt)}</span>` : ''}
     ${shownCat}
     ${badge}
-    ${ps.bet ? `<span class="pk-bet">${chip(ps.bet)}</span>` : ''}
+    ${ps.bet ? `<span class="pk-bet">${betHTML(ps.bet)}</span>` : ''}
     ${winner && won ? `<span class="pk-won">+${fmt(won)}</span>` : ''}
   </div>`;
 }
@@ -108,11 +119,11 @@ function renderCenter(st, g, pg) {
   const res = g.phase === 'hand_over' && g.result;
   // پات
   let potHTML = '';
-  if (res && res.pots.length > 1) potHTML = res.pots.map((p, k) => `<span class="pot-pill">${k === 0 ? T('main_pot') : T('side_pot')} ${chip(p.amount)}</span>`).join('');
+  const bets = g.seats.reduce((a, s) => a + (s.bet || 0), 0);
+  if (res && res.pots.length > 1) potHTML = res.pots.map((p, k) => `<span class="pot-pill">${chipStack(p.amount, 5)}<span>${k === 0 ? T('main_pot') : T('side_pot')}</span> <b>${fmt(p.amount)}</b></span>`).join('');
   else {
-    const bets = g.seats.reduce((a, s) => a + (s.bet || 0), 0);
-    const pot = res ? res.pots.reduce((a, p) => a + p.amount, 0) : (g.pot || 0) - bets;
-    if (g.pot) potHTML = `<span class="pot-pill">${T('pot')} ${chip(res ? pot : g.pot)}</span>`;
+    const middle = res ? res.pots.reduce((a, p) => a + p.amount, 0) : (g.pot || 0) - bets;
+    if (g.pot) potHTML = (middle > 0 ? `<span class="pot-chips">${chipStack(middle, 8)}</span>` : '') + `<span class="pot-pill"><span>${T('pot')}</span> <b>${fmt(res ? middle : g.pot)}</b></span>`;
   }
   $('pkPot').innerHTML = potHTML;
   // کارت‌های میز
@@ -129,7 +140,7 @@ function renderCenter(st, g, pg) {
   let msg = '';
   if (res) {
     const p0 = res.pots[0];
-    const names = p0.winners.map(w => esc(seatName(st, w))).join('، ');
+    const names = p0.winners.map(w => `<bdi>${esc(seatName(st, w))}</bdi>`).join(', ');
     if (res.uncontested) msg = T('wins', { name: names });
     else if (p0.winners.length > 1) msg = T('split') + ' · ' + esc(catName(p0.cat, p0.cards));
     else msg = T('wins_with', { name: names, hand: esc(catName(p0.cat, p0.cards)) });
@@ -172,10 +183,10 @@ function renderActions(st, g, pg) {
       const potAfter = g.pot + L.toCall;
       const clamp = v => Math.max(L.minRaiseTo, Math.min(L.maxRaiseTo, Math.round(v)));
       if (!raiseVal || raiseVal < L.minRaiseTo || raiseVal > L.maxRaiseTo) raiseVal = L.minRaiseTo;
-      const step = Math.max(1, Math.round((g.blinds ? g.blinds[0] : 10)));
+      const step = Math.max(1, Math.round((g.blinds ? g.blinds[1] : 20)));
       const presets = [['min', L.minRaiseTo], ['half', clamp(L.currentBet + potAfter / 2)], ['three_q', clamp(L.currentBet + potAfter * 0.75)], ['full', clamp(L.currentBet + potAfter)], ['allin', L.maxRaiseTo]];
       el.innerHTML = `<div class="rz">
-        <div class="rz-top"><button class="btn small" id="rzBack">${T('back')}</button><span class="rz-val" dir="ltr">${chip(raiseVal)}</span></div>
+        <div class="rz-top"><button class="btn small" id="rzBack">✕ ${T('back')}</button><span class="rz-val" dir="ltr">${chipStack(raiseVal, 6)}<input id="rzNum" type="number" inputmode="numeric" min="${L.minRaiseTo}" max="${L.maxRaiseTo}" step="${step}" value="${raiseVal}" aria-label="Amount"></span></div>
         <div class="rz-presets">${presets.map(([k, v]) => `<button class="btn small ${raiseVal === v ? 'on' : ''}" data-v="${v}">${T(k)}</button>`).join('')}</div>
         <div class="rz-slide"><button class="btn small" id="rzMinus">−</button><input type="range" id="rzRange" min="${L.minRaiseTo}" max="${L.maxRaiseTo}" step="${step}" value="${raiseVal}" dir="ltr" aria-label="${T('raise')}"><button class="btn small" id="rzPlus">+</button></div>
         <button class="btn primary wide" id="rzGo">${raiseVal >= L.maxRaiseTo ? T('allin') : (L.currentBet ? T('raise_to') : T('bet_to'))} ${fmt(raiseVal)}</button>
@@ -183,9 +194,23 @@ function renderActions(st, g, pg) {
       const setV = v => { raiseVal = clamp(v); renderActions(st, g); };
       $('rzBack').onclick = () => { raiseOpen = false; renderActions(st, g); };
       el.querySelectorAll('[data-v]').forEach(b => b.onclick = () => setV(+b.dataset.v));
-      $('rzRange').oninput = e => { raiseVal = clamp(+e.target.value); el.querySelector('.rz-val').innerHTML = chip(raiseVal); $('rzGo').textContent = `${raiseVal >= L.maxRaiseTo ? T('allin') : (L.currentBet ? T('raise_to') : T('bet_to'))} ${fmt(raiseVal)}`; };
-      $('rzMinus').onclick = () => setV(raiseVal - step);
-      $('rzPlus').onclick = () => setV(raiseVal + step);
+      const live = v => {
+        raiseVal = clamp(v);
+        $('rzRange').value = raiseVal; $('rzNum').value = raiseVal;
+        el.querySelector('.rz-val .chips').outerHTML = chipStack(raiseVal, 6);
+        $('rzGo').textContent = `${raiseVal >= L.maxRaiseTo ? T('allin') : (L.currentBet ? T('raise_to') : T('bet_to'))} ${fmt(raiseVal)}`;
+        el.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', +b.dataset.v === raiseVal));
+      };
+      $('rzRange').oninput = e => live(+e.target.value);
+      $('rzNum').onchange = e => live(+e.target.value);
+      // نگه داشتن دکمه‌ی + یا − مقدار را پشت‌سرهم تغییر می‌دهد
+      const hold = (btn, d) => {
+        let t1, t2;
+        const stop = () => { clearTimeout(t1); clearInterval(t2); };
+        btn.onpointerdown = e => { e.preventDefault(); live(raiseVal + d); t1 = setTimeout(() => { t2 = setInterval(() => live(raiseVal + d), 90); }, 380); };
+        btn.onpointerup = btn.onpointerleave = btn.onpointercancel = stop;
+      };
+      hold($('rzMinus'), -step); hold($('rzPlus'), step);
       $('rzGo').onclick = () => { raiseOpen = false; raiseVal >= L.maxRaiseTo ? send('allin') : send('raise', raiseVal); };
       return;
     }
@@ -223,7 +248,7 @@ function renderOverlays(st, g, pg) {
   const me = st.you >= 0 ? g.seats[st.you] : null;
   if (me && me.out && pg && pg.seats && pg.seats[st.you] && !pg.seats[st.you].out) {
     openOverlay(`<div class="center"><h3>${T('out_title')}</h3><p class="muted">${T('out_sub')}</p></div>
-      <div class="row"><button class="btn" id="pkOutLeave">${T('leave')}</button><button class="btn primary" id="pkOutWatch">${D.t('close')}</button></div>`, 'menu');
+      <div class="row"><button class="btn" id="pkOutLeave">${T('leave')}</button><button class="btn primary" id="pkOutWatch">Close</button></div>`, 'menu');
     $('pkOutLeave').onclick = () => D.leave();
     $('pkOutWatch').onclick = closeOverlay;
   }

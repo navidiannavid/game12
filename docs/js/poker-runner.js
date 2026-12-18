@@ -16,10 +16,11 @@ class PokerRunner {
     this.timers = opts.timers || { set: (f, ms) => setTimeout(f, ms), clear: t => clearTimeout(t) };
     this.engine = null; this.timer = null; this.deadline = null; this.nextAt = null; this.stopped = false;
     this.stack = opts.stack || 1000;
+    this.scale = opts.scale || 1;
   }
   start() {
     for (const s of this.seats) if (s && s.kind === 'human') { s.missed = 0; s.autoplay = false; }
-    this.engine = new PokerGame({ seats: this.seats.length, stack: this.stack });
+    this.engine = new PokerGame({ seats: this.seats.length, stack: this.stack, scale: this.scale });
     this.engine.startMatch(this.seats.map(s => !!s));
     this.changed();
   }

@@ -43,7 +43,7 @@ const GAMES = {
   },
   poker: {
     seats: 6, fillBots: false, minPlayers: 2, turnSeconds: POKER_TURN || 25,
-    runner: o => new PokerRunner(o),
+    runner: o => { const st = STAKES[o.stakes] || STAKES.low; return new PokerRunner(Object.assign({}, o, { stack: st.buyIn, scale: st.scale })); },
     state: (pub, hand, you) => {
       const g = Object.assign({ board: [], seats: [] }, pub);
       g.board = g.board || [];
@@ -61,6 +61,10 @@ const GAMES = {
   },
 };
 const gameOf = name => GAMES[name] || GAMES.hokm;
+// سطح میزهای پوکر: ورودی (از موجودی کم می‌شود) و ضریب بلایند
+const STAKES = { low: { buyIn: 1000, scale: 1 }, mid: { buyIn: 5000, scale: 5 }, high: { buyIn: 20000, scale: 20 } };
+const START_CHIPS = 10000, BONUS = 2000, BONUS_GAP = 20 * 3600 * 1000;
+const HOKM_WIN = 500, HOKM_PLAY = 100;
 
 // ---------- Firebase ----------
 let fb = null, auth = null, db = null, serverOffset = 0;
@@ -79,6 +83,7 @@ const serverNow = () => Date.now() + serverOffset;
 const me = { uid: null, name: '', avatar: AVATARS[rnd(AVATARS.length)], email: '', guest: true, stats: null };
 
 function guestProfile() {
+  const w = localWallet(); me.chips = w.chips; me.bonusAt = w.bonusAt || 0;
   try { const p = JSON.parse(localStorage.getItem('dh_guest') || '{}'); if (p.name) me.name = p.name; if (p.avatar) me.avatar = p.avatar; if (p.photo) me.photo = p.photo; } catch (e) {}
 }
 function saveGuest() { try { localStorage.setItem('dh_guest', JSON.stringify({ name: me.name, avatar: me.avatar, photo: me.photo || null })); } catch (e) {} }
@@ -98,9 +103,63 @@ async function loadUser(user) {
   // عکس حساب Google به‌عنوان عکس پیش‌فرض
   if (!me.photo && user.photoURL && /^https:\/\//.test(user.photoURL)) { me.photo = user.photoURL; ref.child('photo').set(me.photo).catch(() => {}); }
   ref.child('stats').on('value', s => { me.stats = s.val(); emit('profile', profileView()); });
+  ref.child('games').on('value', s => { me.games = s.val() || {}; emit('profile', profileView()); });
+  if (!u.wallet) await ref.child('wallet').set({ chips: START_CHIPS, bonusAt: 0 }).catch(() => {});
+  ref.child('wallet').on('value', s => { const w = s.val() || {}; me.chips = w.chips || 0; me.bonusAt = w.bonusAt || 0; emit('profile', profileView()); });
   return u;
 }
-const profileView = () => ({ uid: me.uid, name: me.name, avatar: me.avatar, photo: me.photo || null, email: me.email, guest: me.guest, stats: me.stats, online: hasFirebase(), code: me.code || null, admin: !!(typeof social !== 'undefined' && social.admin), canClaimAdmin: !!(typeof social !== 'undefined' && !me.guest && !social.adminsExist) });
+const profileView = () => ({ uid: me.uid, name: me.name, avatar: me.avatar, photo: me.photo || null, email: me.email, guest: me.guest, stats: me.stats,
+  chips: me.chips || 0, bonusAt: me.bonusAt || 0, bonusReady: Date.now() + serverOffset - (me.bonusAt || 0) >= BONUS_GAP, games: me.games || {}, stakes: STAKES, online: hasFirebase(), code: me.code || null, admin: !!(typeof social !== 'undefined' && social.admin), canClaimAdmin: !!(typeof social !== 'undefined' && !me.guest && !social.adminsExist) });
+
+// ---------- کیف ژتون ----------
+// ژتون‌ها مجازی‌اند. هر ورودی/برداشت با شناسه‌ی مسابقه ثبت می‌شود تا دو بار حساب نشود.
+const trimLedger = o => { const k = Object.keys(o || {}); if (k.length > 30) k.slice(0, k.length - 30).forEach(x => delete o[x]); return o; };
+function localWallet() { try { return JSON.parse(localStorage.getItem('dh_wallet') || 'null') || { chips: START_CHIPS, bonusAt: 0 }; } catch (e) { return { chips: START_CHIPS, bonusAt: 0 }; } }
+function saveLocalWallet(w) { try { localStorage.setItem('dh_wallet', JSON.stringify(w)); } catch (e) {} }
+// fn(w) => w تغییریافته یا undefined برای لغو
+async function walletTx(fn) {
+  if (me.guest || !db) {
+    const w = localWallet(); const r = fn(w);
+    if (r === undefined) return { committed: false, w };
+    saveLocalWallet(r); me.chips = r.chips; me.bonusAt = r.bonusAt || 0; emit('profile', profileView());
+    return { committed: true, w: r };
+  }
+  const res = await db.ref('users/' + me.uid + '/wallet').transaction(w => {
+    w = w || { chips: START_CHIPS, bonusAt: 0 };
+    return fn(w);
+  });
+  return { committed: res.committed, w: res.snapshot.val() };
+}
+async function buyIn(matchId, amount) {
+  let short = false;
+  const r = await walletTx(w => {
+    w.in = w.in || {};
+    if (w.in[matchId] !== undefined) return;
+    if ((w.chips || 0) < amount) { short = true; return; }
+    w.chips = (w.chips || 0) - amount; w.in[matchId] = amount; trimLedger(w.in);
+    return w;
+  });
+  if (short) throw err('not_enough_chips');
+  return r.committed;
+}
+async function payOut(matchId, amount) {
+  return (await walletTx(w => {
+    w.out = w.out || {};
+    if (w.out[matchId] !== undefined) return;
+    w.chips = (w.chips || 0) + amount; w.out[matchId] = amount; trimLedger(w.out);
+    return w;
+  })).committed;
+}
+// تسویه‌ی پایان مسابقه: جایزه/برداشت ژتون + آمار و تاریخچه
+const settled = new Set();
+async function settleMatch(matchId, info, chipsBack) {
+  if (!matchId || settled.has(matchId)) return;
+  settled.add(matchId);
+  const delta = info.game === 'poker' ? (chipsBack || 0) : (info.won ? HOKM_WIN : HOKM_PLAY);
+  if (delta > 0) await payOut(matchId, delta).catch(e => console.warn('payout', e.message));
+  info.chips = info.game === 'poker' ? delta - (info.buyIn || 0) : delta;
+  await recordMatch(matchId, info).catch(e => console.warn('record', e.message));
+}
 
 // ثبت نتیجه‌ی مسابقه در پروفایل (هر مسابقه فقط یک بار)
 async function recordMatch(matchId, info) {
@@ -115,6 +174,13 @@ async function recordMatch(matchId, info) {
     s.kots = (s.kots || 0) + (info.kots || 0);
     s.points = (s.points || 0) + (info.won ? 10 : 2) + (info.kots || 0) * 2;
     return s;
+  });
+  // آمار جداگانه‌ی هر بازی
+  await db.ref('users/' + me.uid + '/games/' + (info.game || 'hokm')).transaction(g => {
+    g = g || { played: 0, won: 0, best: 0 };
+    g.played = (g.played || 0) + 1; if (info.won) g.won = (g.won || 0) + 1;
+    if ((info.chips || 0) > (g.best || 0)) g.best = info.chips;
+    return g;
   });
 }
 
@@ -143,30 +209,38 @@ function trackKots(r, p, you) {
 
 // ===================== بازی تکی =====================
 class SoloRoom {
-  constructor(target, game) {
+  constructor(target, game, stakes) {
     this.code = 'SOLO'; this.target = target; this.isPublic = false; this.status = 'playing'; this.game = GAMES[game] ? game : 'hokm';
+    this.stakes = STAKES[stakes] ? stakes : 'low';
     this.matchId = 'solo-' + newId();
     const G = gameOf(this.game);
     const taken = [{ kind: 'human', uid: me.uid || 'me', name: me.name || 'شما', avatar: me.avatar, photo: me.photo || null, connected: true }];
     for (let i = 1; i < G.seats; i++) taken.push(botSeat(taken));
-    this.runner = G.runner({ seats: taken, target, now: serverNow, onChange: () => this.changed() });
+    this.runner = G.runner({ seats: taken, target, stakes: this.stakes, now: serverNow, onChange: () => this.changed() });
     this.kots = 0; this.lastHandNo = 0;
   }
+  get buyIn() { return this.game === 'poker' ? STAKES[this.stakes].buyIn : 0; }
   isHost() { return true; }
   you() { return 0; }
-  start() { this.status = 'playing'; this.matchId = 'solo-' + newId(); this.kots = 0; this.runner.stopped = false; this.runner.start(); }
+  async start() {
+    const mid = 'solo-' + newId();
+    if (this.buyIn) await buyIn(mid, this.buyIn);
+    this.status = 'playing'; this.matchId = mid; this.kots = 0; this.runner.stopped = false; this.runner.start();
+  }
   changed() {
     const pub = this.runner.publicView();
     trackKots(this, pub, 0);
     if (pub.phase === 'match_over') {
       this.status = 'finished';
-      const info = matchInfo(pub, this.runner.seats, 0, this.game); info.mode = 'solo'; info.kots = this.kots;
-      recordMatch(this.matchId, info).catch(console.error);
+      const info = matchInfo(pub, this.runner.seats, 0, this.game); info.mode = 'solo'; info.kots = this.kots; info.buyIn = this.buyIn;
+      const back = this.game === 'poker' && pub.seats && pub.seats[0] ? pub.seats[0].stack : 0;
+      settleMatch(this.matchId, info, back).catch(console.error);
     }
     emit('state', this.view());
   }
   view() {
     return baseView(this, {
+      stakes: this.stakes, buyIn: this.buyIn,
       seats: this.runner.seats.map((s, i) => s && ({ kind: s.kind, name: s.name, avatar: s.avatar, photo: s.photo || null, connected: true, isHost: i === 0, autoplay: !!s.autoplay, seat: i })),
       deadline: this.runner.deadline,
       game_state: gameState(this.runner.publicView(), this.runner.handOf(0), 0, this.game),
@@ -181,7 +255,7 @@ class OnlineRoom {
   constructor(code) {
     this.code = code; this.ref = db.ref('rooms/' + code);
     this.meta = null; this.seats = seatsArr(null, 6); this.presence = {}; this.pub = null; this.hand = [];
-    this.runner = null; this.offs = []; this.hostWatch = null; this.recorded = new Set();
+    this.runner = null; this.offs = []; this.hostWatch = null; this.recorded = new Set(); this.paid = new Set();
     this.kots = 0; this.lastHandNo = 0; this.chatReady = false;
   }
   get status() { return this.meta ? this.meta.status : 'waiting'; }
@@ -189,6 +263,8 @@ class OnlineRoom {
   get isPublic() { return this.meta ? !!this.meta.isPublic : false; }
   get game() { return this.meta && GAMES[this.meta.game] ? this.meta.game : 'hokm'; }
   get nSeats() { return gameOf(this.game).seats; }
+  get stakes() { return this.meta && STAKES[this.meta.stakes] ? this.meta.stakes : 'low'; }
+  get buyIn() { return this.game === 'poker' ? STAKES[this.stakes].buyIn : 0; }
   isHost() { return !!(this.meta && this.meta.host === me.uid); }
   you() { return this.seats.findIndex(s => s && s.kind === 'human' && s.uid === me.uid); }
 
@@ -237,6 +313,7 @@ class OnlineRoom {
   view() {
     const you = this.you();
     return baseView(this, {
+      stakes: this.stakes, buyIn: this.buyIn,
       seats: this.seats.map((s, i) => s && {
         kind: s.kind, name: s.name, avatar: s.avatar, photo: s.photo || null, seat: i,
         connected: s.kind === 'bot' ? true : this.presence[s.uid] === true,
@@ -250,6 +327,7 @@ class OnlineRoom {
 
   // ---- کارهای بازیکن ----
   async takeSeat(seat) {
+    if (this.buyIn && (me.chips || 0) < this.buyIn && this.you() < 0) throw err('not_enough_chips');
     const i = this.you();
     const r = await this.ref.child('seats/' + seat).transaction(cur => {
       if (cur && !(this.status !== 'waiting' && cur.vacated)) return; // پر است
@@ -297,10 +375,16 @@ class OnlineRoom {
     const you = this.you(); if (you < 0) return;
     trackKots(this, p, you);
     const mid = this.meta && this.meta.matchId;
+    // ورودی پوکر وقتی بازی شروع می‌شود
+    if (this.buyIn && mid && this.status === 'playing' && !this.paid.has(mid)) {
+      this.paid.add(mid);
+      buyIn(mid, this.buyIn).catch(e => { if (e.code === 'not_enough_chips') emit('notice', 'not_enough_chips'); });
+    }
     if (p.phase === 'match_over' && mid && !this.recorded.has(mid)) {
       this.recorded.add(mid);
-      const info = matchInfo(p, this.seats, you, this.game); info.mode = 'online'; info.kots = this.kots; info.room = this.code;
-      recordMatch(mid, info).catch(console.error);
+      const info = matchInfo(p, this.seats, you, this.game); info.mode = 'online'; info.kots = this.kots; info.room = this.code; info.buyIn = this.buyIn;
+      const back = this.game === 'poker' && p.seats && p.seats[you] ? p.seats[you].stack || 0 : 0;
+      settleMatch(mid, info, back).catch(console.error);
       this.kots = 0;
     }
   }
@@ -356,7 +440,7 @@ class OnlineRoom {
   makeRunner() {
     const G = gameOf(this.game);
     const seats = this.seats.map(s => s ? Object.assign({}, s, { connected: s.kind === 'bot' || this.presence[s.uid] === true }) : (G.fillBots ? botSeat(this.seats) : null));
-    this.runner = G.runner({ seats, target: this.target, now: serverNow, onChange: () => this.publish() });
+    this.runner = G.runner({ seats, target: this.target, stakes: this.stakes, now: serverNow, onChange: () => this.publish() });
   }
   syncRunnerSeats() {
     if (!this.runner) return;
@@ -411,7 +495,7 @@ class OnlineRoom {
     if (!this.isHost()) return;
     const l = db.ref('lobby/' + this.code);
     if (this.isPublic && this.status === 'waiting' && this.seats.some(s => !s)) {
-      l.set({ game: this.game, names: this.seats.filter(s => s && s.kind === 'human').map(s => s.name), free: this.seats.filter(s => !s).length, t: firebase.database.ServerValue.TIMESTAMP });
+      l.set({ game: this.game, stakes: this.game === 'poker' ? this.stakes : null, names: this.seats.filter(s => s && s.kind === 'human').map(s => s.name), free: this.seats.filter(s => !s).length, t: firebase.database.ServerValue.TIMESTAMP });
       l.onDisconnect().remove();
     } else l.remove();
   }
@@ -428,6 +512,13 @@ class OnlineRoom {
       else if (!seats[i] && G.fillBots) { seats[i] = botSeat(seats); up['seats/' + i] = seats[i]; }
     }
     if (seats.filter(Boolean).length < G.minPlayers) throw err('need_players');
+    // همه‌ی بازیکنان باید ژتون کافی برای ورودی داشته باشند
+    if (this.buyIn) {
+      for (const st of seats) if (st && st.kind === 'human') {
+        const c = (await db.ref('users/' + st.uid + '/wallet/chips').once('value')).val();
+        if ((c == null ? START_CHIPS : c) < this.buyIn) { const e = err('not_enough_chips_of'); e.name2 = st.name; throw e; }
+      }
+    }
     for (let i = 0; i < G.seats; i++) if (seats[i] && seats[i].kind === 'human') up['seats/' + i + '/autoplay'] = false;
     Object.assign(up, { 'meta/status': 'playing', 'meta/matchId': newId(), secret: null, pub: null, actions: null, errors: null });
     if (this.runner) { this.runner.stop(); this.runner = null; }
@@ -443,7 +534,7 @@ async function createRoomCode(opts) {
   for (let k = 0; k < 8; k++) {
     const code = Array.from({ length: 5 }, () => CODE_CHARS[rnd(CODE_CHARS.length)]).join('');
     const r = await db.ref('rooms/' + code + '/meta').transaction(cur => cur ? undefined : {
-      host: me.uid, game: GAMES[opts.game] ? opts.game : 'hokm', status: 'waiting', target: opts.target, isPublic: !!opts.isPublic, createdAt: firebase.database.ServerValue.TIMESTAMP,
+      host: me.uid, game: GAMES[opts.game] ? opts.game : 'hokm', stakes: STAKES[opts.stakes] ? opts.stakes : 'low', status: 'waiting', target: opts.target, isPublic: !!opts.isPublic, createdAt: firebase.database.ServerValue.TIMESTAMP,
     });
     if (r.committed) return code;
   }
@@ -494,16 +585,19 @@ const handlers = {
     emit('profile', profileView());
     return profileView();
   },
-  async create_room({ solo, isPublic, target, game }) {
+  async create_room({ solo, isPublic, target, game, stakes }) {
     target = [3, 5, 7, 10].includes(+target) ? +target : 7;
     game = GAMES[game] ? game : 'hokm';
     if (solo) {
       if (room) { await room.leave(); }
-      room = new SoloRoom(target, game); room.start();
+      const r = new SoloRoom(target, game, stakes);
+      await r.start();
+      room = r; r.changed();
       return { code: 'SOLO' };
     }
     needOnline();
-    const code = await createRoomCode({ target, isPublic, game });
+    if (game === 'poker' && (me.chips || 0) < (STAKES[stakes] || STAKES.low).buyIn) throw err('not_enough_chips');
+    const code = await createRoomCode({ target, isPublic, game, stakes });
     await openRoom(code);
     return { code };
   },
@@ -521,7 +615,7 @@ const handlers = {
   async public_rooms() {
     if (!db || me.guest) return { rooms: [] };
     const list = (await db.ref('lobby').orderByChild('t').limitToLast(20).once('value')).val() || {};
-    return { rooms: Object.keys(list).map(code => ({ code, game: list[code].game || 'hokm', players: list[code].names || [], free: list[code].free || 0 })) };
+    return { rooms: Object.keys(list).map(code => ({ code, game: list[code].game || 'hokm', stakes: list[code].stakes || null, players: list[code].names || [], free: list[code].free || 0 })) };
   },
   async leave_room() { if (room) { const r = room; room = null; await r.leave(); } return {}; },
   async take_seat({ seat }) { if (!(room instanceof OnlineRoom) || room.status !== 'waiting') throw err('bad_state'); await room.takeSeat(+seat); return {}; },
@@ -536,17 +630,18 @@ const handlers = {
     const s = room.seats[+seat]; if (s && s.uid === me.uid) throw err('self');
     await room.ref.child('seats/' + seat).remove(); return {};
   },
-  async settings({ target, isPublic }) {
+  async settings({ target, isPublic, stakes }) {
     if (!(room instanceof OnlineRoom) || !room.isHost()) throw err('not_host');
     const up = {};
     if ([3, 5, 7, 10].includes(+target)) up.target = +target;
     if (typeof isPublic === 'boolean') up.isPublic = isPublic;
+    if (STAKES[stakes]) up.stakes = stakes;
     await room.ref.child('meta').update(up);
     setTimeout(() => room && room.updateLobby && room.updateLobby(), 300);
     return {};
   },
   async start() {
-    if (room instanceof SoloRoom) { room.start(); return {}; }
+    if (room instanceof SoloRoom) { await room.start(); return {}; }
     if (!room) throw err('no_room');
     await room.startGame(); return {};
   },
@@ -596,7 +691,7 @@ const handlers = {
   async leaderboard() {
     if (!db || me.guest) return { list: [] };
     const v = (await db.ref('users').orderByChild('stats/points').limitToLast(20).once('value')).val() || {};
-    const list = Object.keys(v).map(uid => ({ uid, name: v[uid].name, avatar: v[uid].avatar, photo: v[uid].photo || null, stats: v[uid].stats || {} }))
+    const list = Object.keys(v).map(uid => ({ uid, name: v[uid].name, avatar: v[uid].avatar, photo: v[uid].photo || null, stats: v[uid].stats || {}, chips: v[uid].wallet ? v[uid].wallet.chips || 0 : 0 }))
       .sort((a, b) => (b.stats.points || 0) - (a.stats.points || 0));
     return { list };
   },
@@ -697,10 +792,39 @@ Object.assign(handlers, {
     await db.ref('invites/' + uid + '/' + me.uid).set({ name: me.name, avatar: me.avatar, photo: me.photo || null, room: room.code, game: room.game, t: firebase.database.ServerValue.TIMESTAMP });
     return {};
   },
+  // دعوت یک‌ضربه‌ای: اگر میزِ این بازی را نداریم، می‌سازیم و بعد دعوت می‌فرستیم
+  async invite_to({ uid, game, stakes }) {
+    needOnline();
+    game = GAMES[game] ? game : 'hokm';
+    if (!(room instanceof OnlineRoom) || room.game !== game || room.status === 'playing') {
+      await handlers.create_room({ game, stakes, isPublic: false, target: 7 });
+    }
+    await handlers.invite({ uid });
+    return { code: room.code };
+  },
   async answer_invite({ from, room: code, accept }) {
     needOnline();
     await db.ref('invites/' + me.uid + '/' + from).remove();
     if (accept) { await openRoom(String(code).toUpperCase()); return { code }; }
+    return {};
+  },
+
+  // ---- کیف ژتون ----
+  async daily_bonus() {
+    const now = Date.now() + serverOffset;
+    let wait = 0;
+    const r = await walletTx(w => {
+      if (now - (w.bonusAt || 0) < BONUS_GAP) { wait = BONUS_GAP - (now - (w.bonusAt || 0)); return; }
+      w.chips = (w.chips || 0) + BONUS; w.bonusAt = now; return w;
+    });
+    if (!r.committed) { const e = err('bonus_wait'); e.name2 = Math.ceil(wait / 3600000); throw e; }
+    return { chips: BONUS };
+  },
+  async admin_chips({ uid, delta }) {
+    needAdmin();
+    delta = Math.round(Number(delta) || 0);
+    if (!delta) throw err('bad_amount');
+    await db.ref('users/' + uid + '/wallet/chips').transaction(c => Math.max(0, (c == null ? START_CHIPS : c) + delta));
     return {};
   },
 
@@ -716,7 +840,7 @@ Object.assign(handlers, {
     const [users, status, banned, rooms] = await Promise.all(['users', 'status', 'banned', 'rooms'].map(p => db.ref(p).once('value').then(s => s.val() || {})));
     const list = Object.keys(users).map(uid => {
       const u = users[uid] || {}, st = status[uid] || {};
-      return { uid, name: u.name, avatar: u.avatar, photo: u.photo || null, code: u.code, createdAt: u.createdAt || 0, stats: u.stats || {}, online: !!st.online, lastSeen: st.t || 0, banned: !!banned[uid], admin: uid === me.uid };
+      return { uid, name: u.name, avatar: u.avatar, photo: u.photo || null, code: u.code, chips: u.wallet ? u.wallet.chips || 0 : START_CHIPS, createdAt: u.createdAt || 0, stats: u.stats || {}, online: !!st.online, lastSeen: st.t || 0, banned: !!banned[uid], admin: uid === me.uid };
     }).sort((a, b) => (b.online - a.online) || (b.lastSeen - a.lastSeen));
     const roomList = Object.keys(rooms).map(code => {
       const r = rooms[code] || {}, m = r.meta || {}, seats = seatsArr(r.seats, 6), pres = r.presence || {};
@@ -749,7 +873,7 @@ async function call(ev, data) {
     return Object.assign({ ok: true }, r);
   } catch (e) {
     const code = e.code || e.message || 'error';
-    return { ok: false, error: String(code).replace(/^auth\//, 'auth_').replace(/-/g, '_') };
+    return { ok: false, error: String(code).replace(/^auth\//, 'auth_').replace(/-/g, '_'), detail: e.name2 || null };
   }
 }
 

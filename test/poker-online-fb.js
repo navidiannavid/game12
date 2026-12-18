@@ -81,6 +81,14 @@ function autoplay(b) {
   const g = B.state.game_state;
   console.log('✓ مسابقه تمام شد؛ برنده جایگاه', g.matchWinner, '· دست‌ها', g.handNo, '· showdown', sawShowdown, '· پات فرعی', sawSidepot, '· ۵ کارت', sawBoard5);
   await until(() => B.me.stats && B.me.stats.played === 1, 5000, 'stats saved');
+  for (const X of [B, C]) {
+    const you = X.state.you, fin = g.seats[you].stack;
+    await until(() => X.me.chips === 9000 + fin, 5000, 'wallet ' + X.name + ' ' + X.me.chips + ' vs ' + (9000 + fin));
+  }
+  console.log('✓ کیف ژتون: ورودی ۱۰۰۰ کم شد و ژتون‌های پایان بازی برگشت —', B.name, B.me.chips, '·', C.name, C.me.chips);
+  let r2 = await B.P.call('daily_bonus'); assert(r2.ok, 'bonus');
+  r2 = await B.P.call('daily_bonus'); assert(r2.error === 'bonus_wait', 'bonus once');
+  console.log('✓ هدیه‌ی روزانه فقط یک بار');
   const h = await B.P.call('history'); assert(h.list[0].game === 'poker', 'history game');
   console.log('✓ نتیجه در پروفایل ذخیره شد', JSON.stringify(B.me.stats), 'رتبه', h.list[0].place, 'از', h.list[0].players);
   console.log('رد شده توسط قوانین:', be.denied.filter(m => !m.includes('read')).length ? be.denied : 'هیچ');

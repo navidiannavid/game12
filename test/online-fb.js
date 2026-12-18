@@ -142,6 +142,8 @@ function autoplay(b) {
   r = await B.P.call('history'); assert(r.list.length === 1 && r.list[0].mode === 'online', 'history');
   r = await B.P.call('leaderboard'); assert(r.list.length >= 3, 'leaderboard ' + r.list.length);
   console.log('✓ امتیازها و تاریخچه ذخیره شد:', JSON.stringify(B.me.stats));
+  await until(() => B.me.chips === 10000 + (B.me.stats.won ? 500 : 100), 5000, 'hokm reward ' + B.me.chips);
+  console.log('✓ جایزه‌ی ژتون حکم:', B.me.chips);
 
   // میزبان قبلی دوباره وارد می‌شود و به اتاق برمی‌گردد
   const A2 = browser('A2');

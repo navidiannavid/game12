@@ -66,6 +66,7 @@ class PokerGame {
     this.n = opts.seats || 6;
     this.startStack = opts.stack || 1000;
     this.handsPerLevel = opts.handsPerLevel || HANDS_PER_LEVEL;
+    this.scale = opts.scale || 1; // ضریب بلایند برای میزهای گران‌تر
     this.seats = [];
     this.phase = 'idle';
     this.handNo = 0;
@@ -90,7 +91,7 @@ class PokerGame {
   }
 
   get level() { return Math.min(LEVELS.length - 1, Math.floor(Math.max(0, this.handNo - 1) / this.handsPerLevel)); }
-  get blinds() { return LEVELS[this.level]; }
+  get blinds() { const sc = this.scale || 1; return LEVELS[this.level].map(x => x * sc); }
 
   nextSeat(from, pred) {
     for (let k = 1; k <= this.n; k++) { const i = (from + k) % this.n; if (pred(this.seats[i], i)) return i; }
